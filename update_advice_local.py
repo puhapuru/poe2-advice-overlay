@@ -1,30 +1,65 @@
 #!/usr/bin/env python3
-"""PoE2 advice updater — desktop-local version (trigger-driven).
+"""PoE2 advice updater — desktop-local version (toggle-driven).
 
 Runs on the Windows desktop (not the Muse VM). Reads the local PoE2 Kakao
 game log directly, extracts the character level + current zone/act, maps them
 to the Minion Army Spirit Walker build stage, and rewrites the local
-advice.txt. The overlay (C:\\Users\\puhap\\poe2-overlay\\) reloads
-advice.txt every time it is shown.
+advice.txt. The overlay reloads advice.txt every time it is shown.
 
 This script is started by the overlay (refresh_advice) every time the
 advice panel is toggled on with LT+Start, or run manually.
 No schedule, no background loop, no trigger watcher.
-No SSH, no SCP — everything is local to the desktop.
+No SSH, no SCP, no network, no LLM — everything is local to the desktop,
+so a toggle costs zero tokens.
+
+Toggle-time automation (all local, deterministic):
+  1. POV snapshot — the current game screen is captured (Pillow
+     ImageGrab, downscaled to max 1280px, JPEG) and saved under
+     snapshots/ together with a state JSON (level/zone/act/stage,
+     stage change, advice hash). The overlay is hidden at refresh
+     time, so the shot is a clean game POV. If the capture fails
+     (for example a headless/session-0 run), advice is still
+     generated and the failure is only recorded in the snapshot.
+  2. Deterministic upgrade — the stage is recomputed from the log
+     every time; when the level/act crosses a stage boundary the
+     advice switches stage automatically. No agent is involved per
+     toggle. Snapshots are kept locally for a later batch review
+     (when the user chats for advice), and old snapshots are pruned.
+  3. Personal checklist — an optional local file
+     personal_checklist.json (gitignored, never uploaded) adds the
+     user's own gear/skill notes to the late stage. The public repo
+     ships only personal_checklist.example.json.
+
 If the level/zone cannot be determined, it leaves advice.txt unchanged.
 """
 
+import argparse
+import hashlib
 import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
-OVERLAY_DIR = r"C:\Users\puhap\poe2-overlay"
+# Script directory = overlay directory. No hard-coded user path, so the
+# project works for anyone who clones it.
+OVERLAY_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_ADVICE = os.path.join(OVERLAY_DIR, "advice.txt")
 STATE_FILE = os.path.join(OVERLAY_DIR, "updater_state.txt")
 TRANSLATION_PATH = os.path.join(OVERLAY_DIR, "translation_table.json")
-LOG_PATH = r"C:\Daum Games\Path of Exile2\logs\KakaoClient.txt"
+PERSONAL_PATH = os.path.join(OVERLAY_DIR, "personal_checklist.json")
+SNAPSHOT_DIR = os.path.join(OVERLAY_DIR, "snapshots")
+LATEST_PATH = os.path.join(SNAPSHOT_DIR, "latest.json")
+
+# PoE2 Kakao log. Override with the POE2_LOG_PATH environment variable.
+LOG_PATH = os.environ.get(
+    "POE2_LOG_PATH", r"C:\Daum Games\Path of Exile2\logs\KakaoClient.txt"
+)
+
+KST = timezone(timedelta(hours=9))
+SNAPSHOT_KEEP = 100          # keep at most this many snapshots
+SNAPSHOT_MAX_AGE_DAYS = 7    # and drop anything older than this
 
 
 def load_translations():
@@ -43,6 +78,27 @@ def apply_translations(text, table):
         if eng in text:
             text = text.replace(eng, kor)
     return text
+
+
+def load_personal_checklist(stage):
+    """Local-only personal notes (personal_checklist.json, gitignored).
+
+    File format: a JSON list (used for the late stage) or a dict keyed by
+    stage, e.g. {"late": ["[내 장비 체크]", "- ..."]}.
+    Returns [] when the file is absent or unreadable — the public repo
+    ships only personal_checklist.example.json, never real gear data.
+    """
+    try:
+        with open(PERSONAL_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            return list(data) if stage == "late" else []
+        if isinstance(data, dict):
+            lines = data.get(stage, [])
+            return list(lines) if isinstance(lines, list) else []
+    except Exception:
+        pass
+    return []
 
 
 def extract_state():
@@ -187,9 +243,10 @@ STAGES = {
     ),
     "late": (
         [
-            "- 13레벨: Freezing Mark (보스용) 추가",
+            "- 동결의 징표 추가 (보스용)",
             "- Explosive Grenade 보조 젬 교체: Magnified Area → Short Fuse I",
-            "- 저항/생명력 장비 계속 챙기기",
+            "- 전쟁 깃발 켜짐: Prolonged Duration I 추가",
+            "- 저항 우선: 생명력/원소 저항 붙은 장비로 교체",
         ],
         [
             "- Explosive Grenade: Elemental Armament + Short Fuse I",
@@ -267,7 +324,7 @@ STAGES = {
 
 
 def render_advice(level, zone, act, area_level, level_is_area):
-    """Build the advice text (list of lines, kept under 35)."""
+    """Build the advice text (list of lines, kept under 42)."""
     stage = stage_for(level, act)
     now_lines, gems_lines, passive_lines, next_lines = STAGES[stage]
     now_lines = list(now_lines)
@@ -285,7 +342,7 @@ def render_advice(level, zone, act, area_level, level_is_area):
         lvl_note = " (지역 레벨 기준)" if level_is_area else ""
 
     lines = []
-    now_kst = datetime.now(timezone(timedelta(hours=9))).strftime("%H:%M")
+    now_kst = datetime.now(KST).strftime("%H:%M")
     lines.append(
         f"[헌트리스 {lvl_disp} — {zone_disp} ({act_disp}) | 업데이트 {now_kst}{lvl_note}]"
     )
@@ -295,6 +352,10 @@ def render_advice(level, zone, act, area_level, level_is_area):
     lines.append("")
     lines.append("[보조 젬]")
     lines.extend(gems_lines)
+    personal = load_personal_checklist(stage)
+    if personal:
+        lines.append("")
+        lines.extend(personal)
     lines.append("")
     lines.append("[패시브 순서]")
     lines.extend(passive_lines)
@@ -323,7 +384,116 @@ def render_advice(level, zone, act, area_level, level_is_area):
     return lines
 
 
+def take_pov_screenshot(path):
+    """Capture the current game screen (POV) to a JPEG file.
+
+    Pillow only; no extra install on a normal Windows Python. The image
+    is downscaled to max 1280px wide so one shot stays small. Returns the
+    file name on success, None on any failure — the caller never lets a
+    screenshot failure block the advice itself.
+    """
+    try:
+        from PIL import ImageGrab
+
+        img = ImageGrab.grab()
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        if img.width > 1280:
+            h = int(img.height * 1280 / img.width)
+            img = img.resize((1280, h))
+        img.save(path, "JPEG", quality=82, optimize=True)
+        return os.path.basename(path)
+    except Exception as e:
+        print(f"snapshot: screenshot skipped: {e!r}", file=sys.stderr)
+        return None
+
+
+def prune_snapshots():
+    """Keep snapshots bounded: newest SNAPSHOT_KEEP, max 7 days old."""
+    try:
+        entries = []
+        for name in os.listdir(SNAPSHOT_DIR):
+            if name == "latest.json":
+                continue
+            p = os.path.join(SNAPSHOT_DIR, name)
+            if os.path.isfile(p):
+                entries.append((os.path.getmtime(p), p))
+        entries.sort()
+        now = time.time()
+        max_age = SNAPSHOT_MAX_AGE_DAYS * 86400
+        for mtime, p in entries:
+            if now - mtime > max_age:
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        entries = [(m, p) for (m, p) in entries if os.path.exists(p)]
+        while len(entries) > SNAPSHOT_KEEP:
+            _, p = entries.pop(0)
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def save_snapshot(level, area_level, act, zone, stage, text, take_shot):
+    """Write one toggle snapshot (state JSON + POV screenshot). Local only.
+
+    snapshots/ is gitignored and never uploaded. Returns the snapshot dict.
+    """
+    now = datetime.now(KST)
+    stamp = now.strftime("%Y-%m-%d_%H%M%S")
+    prev_stage = None
+    try:
+        with open(LATEST_PATH, "r", encoding="utf-8") as f:
+            prev_stage = json.load(f).get("stage")
+    except Exception:
+        prev_stage = None
+
+    shot_name = None
+    if take_shot:
+        try:
+            os.makedirs(SNAPSHOT_DIR, exist_ok=True)
+            lvl_tag = level if level is not None else "unknown"
+            shot_path = os.path.join(SNAPSHOT_DIR, f"{stamp}_lv{lvl_tag}.jpg")
+            shot_name = take_pov_screenshot(shot_path)
+        except Exception:
+            shot_name = None
+
+    snap = {
+        "timestamp_kst": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "level": level,
+        "area_level": area_level,
+        "act": act,
+        "zone": zone,
+        "stage": stage,
+        "prev_stage": prev_stage,
+        "stage_changed": prev_stage is not None and prev_stage != stage,
+        "screenshot": shot_name,
+        "advice_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:12],
+        "advice_lines": len(text.splitlines()),
+    }
+    try:
+        os.makedirs(SNAPSHOT_DIR, exist_ok=True)
+        snap_path = os.path.join(SNAPSHOT_DIR, f"{stamp}_lv{level if level is not None else 'unknown'}.json")
+        with open(snap_path, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False, indent=2)
+        with open(LATEST_PATH, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False, indent=2)
+        prune_snapshots()
+    except Exception as e:
+        print(f"snapshot: save failed: {e!r}", file=sys.stderr)
+    return snap
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-screenshot", action="store_true",
+                        help="skip the POV screenshot (manual / headless runs)")
+    args = parser.parse_args()
+
     state = extract_state()
     level = to_int(state.get("LEVEL"))
     area_level = to_int(state.get("AREA_LEVEL"))
@@ -341,8 +511,8 @@ def main():
         return 0
 
     lines = render_advice(eff_level, zone, act, area_level, level_is_area)
-    if len(lines) > 35:
-        lines = lines[:35]
+    if len(lines) > 42:
+        lines = lines[:42]
     text = "\n".join(lines) + "\n"
     text = apply_translations(text, load_translations())
 
@@ -355,9 +525,14 @@ def main():
             f"zone={zone} stage={stage_for(eff_level, act)} "
             f"level_is_area={level_is_area}\n"
         )
+    snap = save_snapshot(level, area_level, act, zone,
+                         stage_for(eff_level, act), text,
+                         take_shot=not args.no_screenshot)
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)}"
+        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)} "
+        f"snapshot_stage_changed={snap.get('stage_changed')} "
+        f"screenshot={snap.get('screenshot')}"
     )
     return 0
 

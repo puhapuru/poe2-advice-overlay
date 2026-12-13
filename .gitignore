@@ -1,0 +1,10 @@
+# Runtime files — never committed
+snapshots/
+advice.txt
+overlay.log
+overlay.pid
+updater_state.txt
+personal_checklist.json
+__pycache__/
+*.pyc
+*.log
