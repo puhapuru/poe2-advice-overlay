@@ -165,7 +165,6 @@ STAGES = {
     ),
     "mid": (
         [
-            "- [테스트] 갱신 확인용 — 이 줄이 보이면 성공",
             "- 8레벨: Gas Grenade + War Banner 추가",
             "- 전쟁 깃발: 정신력 30 예약 — 연무 속의 왕 +30 받아야 켜짐",
             "- 석궁: 물리+번개 고정 피해 / 부츠 이동 속도",
@@ -188,7 +187,6 @@ STAGES = {
     ),
     "late": (
         [
-            "- [테스트] 갱신 확인용 — 이 줄이 보이면 성공",
             "- 13레벨: Freezing Mark (보스용) 추가",
             "- Explosive Grenade 보조 젬 교체: Magnified Area → Short Fuse I",
             "- 저항/생명력 장비 계속 챙기기",

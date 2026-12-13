@@ -242,9 +242,14 @@ def load_advice():
 
 # ---------------------------------------------------------------- 윈도우 스타일
 def apply_window_style(hwnd):
-    """클릭 통과 + 포커스 안 빼앗음 + 작업 표시줄/Alt-Tab에서 숨김 + 최상위."""
+    """클릭 통과 + 포커스 안 빼앗음 + 작업 표시줄/Alt-Tab에서 숨김 + 최상위.
+    주의: WS_EX_LAYERED를 쓰지 않는다. 레이어드 창은 시작할 때 그린 내용을
+    그대로 붙들고 토글 때 내용을 다시 그리지 않았다 (update_idletasks,
+    1px 넛지, 텍스트 위젯 재생성, RedrawWindow 모두 안 먹혔음).
+    클릭 통과는 WS_EX_TRANSPARENT 단독으로 되므로 레이어드 없이 간다.
+    패널은 불투명이 되지만 배경이 원래 거의 검은색이라 보기엔 같다."""
+
     GWL_EXSTYLE = -20
-    WS_EX_LAYERED = 0x00080000
     WS_EX_TRANSPARENT = 0x00000020
     WS_EX_TOPMOST = 0x00000008
     WS_EX_NOACTIVATE = 0x08000000
@@ -263,7 +268,7 @@ def apply_window_style(hwnd):
         set_fn.restype = ctypes.c_void_p
         cur = get_fn(hwnd, GWL_EXSTYLE)
         ex = int(cur) if cur is not None else 0
-        ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        ex |= WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
         set_fn(hwnd, GWL_EXSTYLE, ex)
         # 프레임 갱신 + 최상위 유지 (SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED)
         user32.SetWindowPos.argtypes = [
@@ -294,7 +299,8 @@ class Overlay:
         root.title("PoE2 조언")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.attributes("-alpha", 0.93)
+        # -alpha를 쓰지 않는다. -alpha를 켜면 tkinter가 WS_EX_LAYERED를
+        # 다시 붙여서, 토글 때 내용이 안 바뀌는 문제가 돌아온다.
 
         sw = root.winfo_screenwidth()
         sh = root.winfo_screenheight()
@@ -343,6 +349,23 @@ class Overlay:
         except Exception as e:
             log("스타일 적용 실패: %r" % (e,))
 
+    def _new_text_widget(self):
+        # 레이어드 창이 내용을 다시 그리지 않는 문제의 강한 대책:
+        # 텍스트 위젯을 통째로 새로 만들면 컴포지터가 새 위젯을 처음부터 그리므로
+        # 예전 화면이 남지 않는다. (update_idletasks와 1px 넛지만으로는
+        # 22:30 시작 내용이 22:58까지도 안 바뀌었음.)
+        try:
+            self.text.destroy()
+        except Exception:
+            pass
+        self.text = tk.Text(
+            self.root, font=("맑은 고딕", 10), bg="#111111", fg="#e8e8e8",
+            wrap="word", padx=12, pady=8, relief="flat",
+            highlightthickness=0, takefocus=False,
+        )
+        self.text.pack(fill="both", expand=True)
+        self.text.configure(state="disabled")
+
     def set_text(self, s):
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
@@ -379,6 +402,7 @@ class Overlay:
         self.header.configure(text="PoE2 조언  (숨기기: %s · 스크롤: 우측 스틱)" % names)
         # 켜질 때마다 로그에서 최신 정보를 읽어 advice.txt를 갱신한 뒤 표시
         refresh_advice()
+        self._new_text_widget()
         self.set_text(load_advice())
         # 켤 때마다 맨 위부터 보여주기
         try:
@@ -409,6 +433,15 @@ class Overlay:
             log("화면 넛지 완료: %s" % g)
         except Exception as e:
             log("화면 넛지 실패: %r" % (e,))
+        # WM_PAINT를 강제로 즉시 처리해 레이어드 표면을 다시 그리게 함
+        try:
+            _u32 = ctypes.windll.user32
+            _u32.RedrawWindow.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+            _u32.RedrawWindow.restype = ctypes.c_bool
+            _ok = _u32.RedrawWindow(self.root.winfo_id(), None, None, 0x0001 | 0x0100 | 0x0080)
+            log("다시그리기 요청: %s" % (_ok,))
+        except Exception as e:
+            log("다시그리기 요청 실패: %r" % (e,))
         self.visible = True
 
     def hide(self):
