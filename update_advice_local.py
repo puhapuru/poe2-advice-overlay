@@ -53,6 +53,8 @@ PERSONAL_PATH = os.path.join(OVERLAY_DIR, "personal_checklist.json")
 POB_FETCH_PATH = os.path.join(OVERLAY_DIR, "pob_fetch.py")
 POB_CONFIG_PATH = os.path.join(OVERLAY_DIR, "pob_config.json")
 POB_SNAPSHOT_PATH = os.path.join(OVERLAY_DIR, "pob_snapshot.json")
+BUILD_STATUS_PATH = os.path.join(OVERLAY_DIR, "build_status.json")
+BUILD_CONFIG_PATH = os.path.join(OVERLAY_DIR, "build_config.json")
 
 # PoE2 Kakao log. Override with the POE2_LOG_PATH environment variable.
 LOG_PATH = os.environ.get(
@@ -131,6 +133,72 @@ def load_personal_checklist(stage):
     except Exception:
         pass
     return []
+
+
+def _spawn_detached(path):
+    """Start a helper script in the background; never block, never raise."""
+    try:
+        kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x00000008 | 0x08000000  # DETACHED + NO_WINDOW
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([sys.executable, path], **kwargs)
+    except Exception:
+        pass
+
+
+BUILD_UPDATE_PATH = os.path.join(OVERLAY_DIR, "build_update.py")
+
+
+def refresh_build_background():
+    """Spawn build_update.py when its 6h cache is stale (no-op otherwise)."""
+    try:
+        if not os.path.exists(BUILD_UPDATE_PATH):
+            return
+        try:
+            with open(BUILD_STATUS_PATH, "r", encoding="utf-8") as f:
+                snap = json.load(f)
+            checked = datetime.strptime(
+                snap.get("checked_at_kst", ""), "%Y-%m-%d %H:%M:%S"
+            ).replace(tzinfo=KST)
+            if (datetime.now(KST) - checked) < timedelta(hours=6):
+                return
+        except Exception:
+            pass
+        _spawn_detached(BUILD_UPDATE_PATH)
+    except Exception:
+        pass
+
+
+def load_build_status():
+    try:
+        with open(BUILD_STATUS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def build_alert_lines():
+    """Alerts only when something needs attention; [] when all is fine."""
+    st = load_build_status()
+    if not st:
+        return []
+    lines = []
+    if st.get("build_changed"):
+        lines.append(
+            f"[알림] 빌드가 {st.get('build_name')}로 바뀜 — 단계 조언은 아직 Minion Army 기준"
+        )
+    if st.get("maxroll_updated"):
+        lines.append(
+            f"[알림] Maxroll 가이드 업데이트됨 ({st.get('maxroll_baseline_date')} → "
+            f"{st.get('maxroll_profile_date')}) — .build 다시 내려받기 필요"
+        )
+    if st.get("filter_updated"):
+        lines.append(
+            f"[알림] 루트 필터 {st.get('filter_installed_tag')}로 업데이트됨 — 게임에서 필터 확인"
+        )
+    return lines
 
 
 def extract_state():
@@ -378,6 +446,10 @@ def render_advice(level, zone, act, area_level, level_is_area):
     lines.append(
         f"[헌트리스 {lvl_disp} — {zone_disp} ({act_disp}) | 업데이트 {now_kst}{lvl_note}]"
     )
+    alerts = build_alert_lines()
+    if alerts:
+        lines.append("")
+        lines.extend(alerts)
     lines.append("")
     lines.append("[지금 할 일]")
     lines.extend(now_lines)
@@ -449,6 +521,7 @@ def main():
             f"level_is_area={level_is_area}\n"
         )
     refresh_pob_background()
+    refresh_build_background()
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
         f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)}"

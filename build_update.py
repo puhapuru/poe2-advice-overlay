@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Build + loot-filter updater — desktop-local, stdlib only.
+
+Runs in the background (spawned by update_advice_local.py on toggle,
+detached, non-blocking) and writes build_status.json, which the updater
+shows in the advice only when something needs attention.
+
+What it CAN automate:
+  - Loot filter: checks the latest NeverSink PoE2 release
+    (NeverSinkDev/NeverSink-Filter-for-PoE2) via the GitHub API,
+    downloads the release zipball, and installs the configured
+    strictness file into the PoE2 folder, overwriting the existing
+    file in place (backup kept) so the in-game selection stays valid.
+    The installed file's bytes are compared first — identical content
+    is not rewritten.
+  - Maxroll freshness: fetches the planner page for the configured
+    planner id and reads the profile date. If it is newer than the
+    stored baseline, the advice shows an alert. The .build files
+    themselves are NOT downloaded here: the planner's Build File
+    Export builds them client-side in the browser (verified: the
+    planner JSON lacks the passive-tree/item/stat databases needed
+    to regenerate .build files offline), so re-downloading still
+    needs the browser Export. This script only detects the change.
+
+What it CANNOT do:
+  - Change the stage advice table when the build changes. The stage
+    table in update_advice_local.py is hard-coded for the configured
+    build (Minion Army Spirit Walker). If build_config.json names a
+    different build, the advice shows a warning instead of silently
+    giving the old build's advice.
+
+Cache: at most once per 6 hours unless --force. Failures are recorded
+in build_status.json and never crash the overlay.
+"""
+
+import io
+import json
+import os
+import re
+import sys
+import urllib.request
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "build_config.json")
+STATUS_PATH = os.path.join(BASE_DIR, "build_status.json")
+
+KST = timezone(timedelta(hours=9))
+CACHE_TTL_HOURS = 6
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2-advice-overlay/1.0"}
+NS_REPO = "NeverSinkDev/NeverSink-Filter-for-PoE2"
+NS_API = f"https://api.github.com/repos/{NS_REPO}/releases/latest"
+HARDCODED_BUILD = "Minion Army Spirit Walker"
+
+
+def load_config():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def load_status():
+    try:
+        with open(STATUS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_status(status):
+    with open(STATUS_PATH, "w", encoding="utf-8") as f:
+        json.dump(status, f, ensure_ascii=False, indent=2)
+
+
+def http_get_json(url, timeout=30):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def http_get_bytes(url, timeout=120):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def find_poe2_docs_dir():
+    """Documents/My Games/Path of Exile 2 — OneDrive first, then plain."""
+    override = os.environ.get("POE2_DOCS_DIR")
+    if override:
+        return override
+    home = os.path.expanduser("~")
+    for cand in (
+        os.path.join(home, "OneDrive", "Documents", "My Games", "Path of Exile 2"),
+        os.path.join(home, "Documents", "My Games", "Path of Exile 2"),
+    ):
+        if os.path.isdir(cand):
+            return cand
+    return os.path.join(home, "OneDrive", "Documents", "My Games", "Path of Exile 2")
+
+
+def filter_target_name(strictness):
+    # "2-SEMI-STRICT" -> "SEMI-STRICT" for the stable file name.
+    return strictness.split("-", 1)[-1] if "-" in strictness else strictness
+
+
+def check_filter(config, status):
+    """Return (installed_tag, updated, error). Installs when newer."""
+    strictness = config.get("filter_strictness", "2-SEMI-STRICT")
+    style = config.get("filter_style", "")
+    try:
+        rel = http_get_json(NS_API)
+        tag = rel.get("tag_name")
+        if not tag:
+            return status.get("filter_installed_tag"), False, "no tag in API response"
+        if tag == status.get("filter_installed_tag"):
+            return tag, False, None
+        zip_url = rel.get("zipball_url")
+        if not zip_url:
+            return status.get("filter_installed_tag"), False, "no zipball_url"
+        data = http_get_bytes(zip_url)
+        zf = zipfile.ZipFile(io.BytesIO(data))
+        if style:
+            want = f"(STYLE) {style}/NeverSink's filter 2 - {strictness} ({style.lower()}).filter"
+            names = [n for n in zf.namelist() if n.endswith(want)]
+        else:
+            want = f"NeverSink's filter 2 - {strictness}.filter"
+            names = [n for n in zf.namelist()
+                     if n.count("/") == 1 and n.endswith(want)]
+        if not names:
+            return status.get("filter_installed_tag"), False, f"filter file not in release: {want}"
+        new_bytes = zf.read(names[0])
+        docs = find_poe2_docs_dir()
+        os.makedirs(docs, exist_ok=True)
+        short = filter_target_name(strictness)
+        # Overwrite the existing NeverSink PoE2 file for this strictness
+        # so the in-game selection stays valid; otherwise stable name.
+        existing = [n for n in os.listdir(docs)
+                    if n.startswith("NeverSink") and short in n
+                    and n.endswith(".filter")]
+        target = (os.path.join(docs, sorted(existing)[0]) if existing
+                  else os.path.join(docs, f"NeverSink-PoE2-{short}.filter"))
+        old_bytes = None
+        if os.path.exists(target):
+            with open(target, "rb") as f:
+                old_bytes = f.read()
+        if old_bytes == new_bytes:
+            return tag, False, None
+        if old_bytes is not None:
+            bak = target + f".{status.get('filter_installed_tag') or 'old'}.bak"
+            with open(bak, "wb") as f:
+                f.write(old_bytes)
+        with open(target, "wb") as f:
+            f.write(new_bytes)
+        return tag, True, None
+    except Exception as e:
+        return status.get("filter_installed_tag"), False, repr(e)
+
+
+def check_maxroll(config, status):
+    """Return (profile_date, updated, error). Baseline inits on first run."""
+    planner_id = config.get("planner_id", "cm547b06")
+    try:
+        url = f"https://maxroll.gg/poe2/planner/{planner_id}"
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        m = re.search(
+            r'"poe2-planner-by-id":\{"profile":\{"id":"[^"]+","date":"([^"]+)"',
+            html,
+        )
+        if not m:
+            return status.get("maxroll_profile_date"), False, "profile date not found"
+        date = m.group(1)
+        baseline = status.get("maxroll_baseline_date")
+        if not baseline:
+            return date, False, None  # first run: adopt current date
+        return date, date > baseline, None
+    except Exception as e:
+        return status.get("maxroll_profile_date"), False, repr(e)
+
+
+def main():
+    force = "--force" in sys.argv
+    config = load_config()
+    status = load_status()
+    if not force and status.get("checked_at_kst"):
+        try:
+            checked = datetime.strptime(
+                status["checked_at_kst"], "%Y-%m-%d %H:%M:%S"
+            ).replace(tzinfo=KST)
+            if (datetime.now(KST) - checked) < timedelta(hours=CACHE_TTL_HOURS):
+                print("build_update: cache fresh (<6h), skipping")
+                return 0
+        except Exception:
+            pass
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+    installed_tag, filter_updated, filter_error = check_filter(config, status)
+    profile_date, maxroll_updated, maxroll_error = check_maxroll(config, status)
+    if not status.get("maxroll_baseline_date") and profile_date:
+        status["maxroll_baseline_date"] = profile_date
+        maxroll_updated = False
+    build_name = config.get("build_name", HARDCODED_BUILD)
+    status.update({
+        "checked_at_kst": now,
+        "planner_id": config.get("planner_id", "cm547b06"),
+        "build_name": build_name,
+        "build_changed": build_name != HARDCODED_BUILD,
+        "filter_installed_tag": installed_tag,
+        "filter_updated": filter_updated,
+        "filter_error": filter_error,
+        "maxroll_profile_date": profile_date,
+        "maxroll_updated": maxroll_updated,
+        "maxroll_error": maxroll_error,
+    })
+    save_status(status)
+    print(
+        f"build_update: filter={installed_tag} updated={filter_updated} "
+        f"maxroll={profile_date} updated={maxroll_updated} "
+        f"build_changed={status['build_changed']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

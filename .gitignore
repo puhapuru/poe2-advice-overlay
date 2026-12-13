@@ -10,3 +10,4 @@ pob_snapshot.json
 __pycache__/
 *.pyc
 *.log
+build_status.json

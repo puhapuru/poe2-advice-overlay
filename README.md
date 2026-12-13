@@ -26,6 +26,11 @@ Path of Exile 2 카카오 클라이언트에서 헌트리스 **Minion Army Spiri
 - **카카오 클라이언트 기준 번역**: 1.0 개명을 반영한 스킬/보조 젬 한국어
   표기를 씁니다. 예: Crossbow Shot 스킬명은 **쇠뇌 사격**, 무기 지칭은
   **석궁**입니다. 자세한 목록은 `translation_table.json`을 보세요.
+- **빌드·루트 필터 자동 업데이트**: 토글할 때마다 백그라운드에서
+  NeverSink PoE2 필터 최신 버전을 확인하고, 새 버전이면 PoE2 폴더에
+  설치합니다. Maxroll 가이드가 새로워졌는지도 확인해서, 조언 맨 위에
+  알림으로 띄웁니다. `.build` 파일 다시 받기는 브라우저 Export가
+  필요해서, 그 단계만 직접 해야 합니다 (아래 참조).
 - **개인 체크리스트 (자동)**: PoB 스냅샷에서 저항/석궁/백템/오래된
   장비를 규칙으로 뽑아 late 단계에 함께 표시합니다. 손으로 적을 수도
   있습니다. `personal_checklist.json`은 저장소에 올라가지 않습니다.
@@ -95,6 +100,29 @@ Path of Exile 2 카카오 클라이언트에서 헌트리스 **Minion Army Spiri
 - PoB 링크(`pob_config.json`)와 스냅샷은 내 컴퓨터에만 있고,
   `.gitignore`에 포함되어 있어 저장소에 올라가지 않습니다.
 
+### 빌드·루트 필터 자동 업데이트
+
+- **루트 필터 (자동)**: `build_update.py`가 6시간에 한 번씩
+  NeverSink PoE2 최신 릴리스(`NeverSinkDev/NeverSink-Filter-for-PoE2`)를
+  확인합니다. 새 버전이 있으면 설치된 파일과 내용을 비교하고,
+  다를 때만 같은 파일명에 덮어씌웁니다 (기존 파일은 `.bak`으로 보관).
+  게임에서 이미 선택한 필터라 다시 고를 필요가 없습니다.
+  바로 확인하려면 `python build_update.py --force`를 실행하세요.
+- **Maxroll 가이드 (감지만 자동)**: 플래너 페이지의 프로필 날짜를
+  읽어 저장된 기준 날짜와 비교합니다. 새로워지면 조언 맨 위에
+  `[알림] Maxroll 가이드 업데이트됨 — .build 다시 내려받기 필요`가
+  뜹니다.
+- **`.build` 다시 받기 (직접 해야 함)**: 플래너의 Build File Export는
+  브라우저 안에서 파일을 만들기 때문에, 프로그램만으로는 받을 수
+  없습니다. 알림이 뜨면 Maxroll 플래너(`build_config.json`의
+  `planner_id`)에서 각 단계 프로필을 Export로 다시 받아
+  `문서\My Games\Path of Exile 2\BuildPlanner`에 넣으세요.
+- **빌드 바꾸기**: `python set_build.py --planner <새 플래너 ID>`로
+  바꿀 수 있습니다. 필터/가이드 기준은 자동으로 바뀌지만, 단계별
+  조언 표는 Minion Army 전용이라, 새 빌드에는 경고만 뜨고 예전
+  조언을 그대로 보여주지 않습니다. 새 빌드용 단계 표를 만들어야
+  조언까지 바뀝니다.
+
 ### 개인 체크리스트 추가법
 
 - 기본은 자동입니다. `set_pob.py`로 PoB 링크를 저장하면
@@ -126,6 +154,9 @@ Path of Exile 2 카카오 클라이언트에서 헌트리스 **Minion Army Spiri
 - `pob_fetch.py` — PoB KR 공유 링크 조회 + 스냅샷/체크리스트 생성 (표준 라이브러리만 사용)
 - `set_pob.py` — PoB 링크 입력·저장 (따로 입력받아 `pob_config.json`에 저장)
 - `pob_config.json` — 내 PoB 링크 (로컬 전용, 저장소에 없음)
+- `build_update.py` — 루트 필터 자동 설치 + Maxroll 가이드 새로워짐 감지 (표준 라이브러리만 사용)
+- `set_build.py` — 빌드(플래너 ID)/필터 강도 변경
+- `build_config.json` — 따라가는 빌드와 필터 설정 (플래너 ID, 빌드명, 필터 강도)
 - `translation_table.json` — 스킬/보조 젬 영문 → 한국어 번역표 (1.0 개명 반영)
 - `personal_checklist.example.json` — 개인 체크리스트 예시 (실제 파일은 별도)
 - `run_overlay.bat` — 실행기 (콘솔 창 없이 시작)
@@ -179,6 +210,16 @@ Path of Exile 2 카카오 클라이언트에서 헌트리스 **Minion Army Spiri
   `python pob_fetch.py --force`를 직접 실행하면 오류 메시지를 볼 수
   있습니다. 조회는 30분에 한 번까지만 하니, 바로 갱신하려면
   `--force`를 쓰세요.
+- **`.build` 파일을 새로 받아야 한다는 알림이 뜬다:** Maxroll 플래너에서
+  Build File Export로 단계별 `.build` 파일을 다시 받아 BuildPlanner
+  폴더에 넣으세요. 프로그램만으로는 받을 수 없는 단계입니다.
+  받은 뒤에는 `build_status.json`의 `maxroll_baseline_date`를 새
+  프로필 날짜로 바꾸거나, `python build_update.py --force`를 실행해
+  기준을 갱신하세요. (다음 조회 때 알림이 사라집니다.)
+- **필터가 업데이트됐는데 게임에서 안 바뀐다:** 같은 파일명에
+  덮어씌운 경우 게임에서 필터 선택은 그대로입니다. 지역을 이동하면
+  새 필터가 적용됩니다. 파일명이 새로 생겼다면 Esc → 설정 → 게임 →
+  아이템 필터에서 새 파일을 한 번 선택하세요.
 - **PoB에서 바꾼 젬/장비가 반영이 안 된다:** PoB 링크는 내보낸 시점의
   스냅샷입니다. PoB KR에서 빌드를 다시 내보내고, 새 공유 링크를
   `python set_pob.py <새 링크>`로 저장하세요.
