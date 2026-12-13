@@ -5,6 +5,8 @@ overlay.log
 overlay.pid
 updater_state.txt
 personal_checklist.json
+pob_config.json
+pob_snapshot.json
 __pycache__/
 *.pyc
 *.log

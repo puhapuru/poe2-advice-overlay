@@ -13,33 +13,34 @@ No SSH, no SCP, no network, no LLM — everything is local to the desktop,
 so a toggle costs zero tokens.
 
 Toggle-time automation (all local, deterministic):
-  1. POV snapshot — the current game screen is captured (Pillow
-     ImageGrab, downscaled to max 1280px, JPEG) and saved under
-     snapshots/ together with a state JSON (level/zone/act/stage,
-     stage change, advice hash). The overlay is hidden at refresh
-     time, so the shot is a clean game POV. If the capture fails
-     (for example a headless/session-0 run), advice is still
-     generated and the failure is only recorded in the snapshot.
+  1. PoB background refresh — the updater never fetches the network
+     itself. On every toggle it spawns pob_fetch.py in the background
+     (pythonw, detached, non-blocking) when the cached PoB snapshot is
+     older than 30 minutes. pob_fetch.py reads the user's PoB KR share
+     link from pob_config.json (local only, set separately with
+     set_pob.py), downloads that share page, and rewrites
+     pob_snapshot.json + personal_checklist.json by fixed rules.
+     The toggle itself always shows the cached checklist, so advice
+     never waits on the network and costs zero tokens.
   2. Deterministic upgrade — the stage is recomputed from the log
      every time; when the level/act crosses a stage boundary the
      advice switches stage automatically. No agent is involved per
-     toggle. Snapshots are kept locally for a later batch review
-     (when the user chats for advice), and old snapshots are pruned.
-  3. Personal checklist — an optional local file
-     personal_checklist.json (gitignored, never uploaded) adds the
-     user's own gear/skill notes to the late stage. The public repo
-     ships only personal_checklist.example.json.
+     toggle.
+  3. Personal checklist — generated from the PoB snapshot by
+     pob_fetch.py (gear/resists only; skill presence is NOT derived,
+     because a PoB link is a snapshot of the last export, not a live
+     view of the game). A hand-written personal_checklist.json also
+     works: it is simply overwritten on the next PoB fetch. The public
+     repo ships only personal_checklist.example.json.
 
 If the level/zone cannot be determined, it leaves advice.txt unchanged.
 """
 
-import argparse
-import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 
 # Script directory = overlay directory. No hard-coded user path, so the
@@ -49,8 +50,9 @@ LOCAL_ADVICE = os.path.join(OVERLAY_DIR, "advice.txt")
 STATE_FILE = os.path.join(OVERLAY_DIR, "updater_state.txt")
 TRANSLATION_PATH = os.path.join(OVERLAY_DIR, "translation_table.json")
 PERSONAL_PATH = os.path.join(OVERLAY_DIR, "personal_checklist.json")
-SNAPSHOT_DIR = os.path.join(OVERLAY_DIR, "snapshots")
-LATEST_PATH = os.path.join(SNAPSHOT_DIR, "latest.json")
+POB_FETCH_PATH = os.path.join(OVERLAY_DIR, "pob_fetch.py")
+POB_CONFIG_PATH = os.path.join(OVERLAY_DIR, "pob_config.json")
+POB_SNAPSHOT_PATH = os.path.join(OVERLAY_DIR, "pob_snapshot.json")
 
 # PoE2 Kakao log. Override with the POE2_LOG_PATH environment variable.
 LOG_PATH = os.environ.get(
@@ -58,8 +60,38 @@ LOG_PATH = os.environ.get(
 )
 
 KST = timezone(timedelta(hours=9))
-SNAPSHOT_KEEP = 100          # keep at most this many snapshots
-SNAPSHOT_MAX_AGE_DAYS = 7    # and drop anything older than this
+POB_CACHE_TTL_MIN = 30
+
+
+def refresh_pob_background():
+    """Spawn pob_fetch.py in the background when the PoB cache is stale.
+
+    Non-blocking, no console window, never raises: if the fetcher is
+    missing, unconfigured, or the cache is fresh, this is a no-op.
+    The current toggle shows the cached checklist; the fetch updates
+    the checklist for the next toggle.
+    """
+    try:
+        if not (os.path.exists(POB_FETCH_PATH) and os.path.exists(POB_CONFIG_PATH)):
+            return
+        try:
+            with open(POB_SNAPSHOT_PATH, "r", encoding="utf-8") as f:
+                snap = json.load(f)
+            fetched = datetime.strptime(
+                snap.get("fetched_at_kst", ""), "%Y-%m-%d %H:%M:%S"
+            ).replace(tzinfo=KST)
+            if (datetime.now(KST) - fetched) < timedelta(minutes=POB_CACHE_TTL_MIN):
+                return
+        except Exception:
+            pass  # no usable cache -> fetch in background
+        kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x00000008 | 0x08000000  # DETACHED + NO_WINDOW
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([sys.executable, POB_FETCH_PATH], **kwargs)
+    except Exception:
+        pass
 
 
 def load_translations():
@@ -384,116 +416,7 @@ def render_advice(level, zone, act, area_level, level_is_area):
     return lines
 
 
-def take_pov_screenshot(path):
-    """Capture the current game screen (POV) to a JPEG file.
-
-    Pillow only; no extra install on a normal Windows Python. The image
-    is downscaled to max 1280px wide so one shot stays small. Returns the
-    file name on success, None on any failure — the caller never lets a
-    screenshot failure block the advice itself.
-    """
-    try:
-        from PIL import ImageGrab
-
-        img = ImageGrab.grab()
-        if img.mode != "RGB":
-            img = img.convert("RGB")
-        if img.width > 1280:
-            h = int(img.height * 1280 / img.width)
-            img = img.resize((1280, h))
-        img.save(path, "JPEG", quality=82, optimize=True)
-        return os.path.basename(path)
-    except Exception as e:
-        print(f"snapshot: screenshot skipped: {e!r}", file=sys.stderr)
-        return None
-
-
-def prune_snapshots():
-    """Keep snapshots bounded: newest SNAPSHOT_KEEP, max 7 days old."""
-    try:
-        entries = []
-        for name in os.listdir(SNAPSHOT_DIR):
-            if name == "latest.json":
-                continue
-            p = os.path.join(SNAPSHOT_DIR, name)
-            if os.path.isfile(p):
-                entries.append((os.path.getmtime(p), p))
-        entries.sort()
-        now = time.time()
-        max_age = SNAPSHOT_MAX_AGE_DAYS * 86400
-        for mtime, p in entries:
-            if now - mtime > max_age:
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
-        entries = [(m, p) for (m, p) in entries if os.path.exists(p)]
-        while len(entries) > SNAPSHOT_KEEP:
-            _, p = entries.pop(0)
-            try:
-                os.remove(p)
-            except Exception:
-                pass
-    except Exception:
-        pass
-
-
-def save_snapshot(level, area_level, act, zone, stage, text, take_shot):
-    """Write one toggle snapshot (state JSON + POV screenshot). Local only.
-
-    snapshots/ is gitignored and never uploaded. Returns the snapshot dict.
-    """
-    now = datetime.now(KST)
-    stamp = now.strftime("%Y-%m-%d_%H%M%S")
-    prev_stage = None
-    try:
-        with open(LATEST_PATH, "r", encoding="utf-8") as f:
-            prev_stage = json.load(f).get("stage")
-    except Exception:
-        prev_stage = None
-
-    shot_name = None
-    if take_shot:
-        try:
-            os.makedirs(SNAPSHOT_DIR, exist_ok=True)
-            lvl_tag = level if level is not None else "unknown"
-            shot_path = os.path.join(SNAPSHOT_DIR, f"{stamp}_lv{lvl_tag}.jpg")
-            shot_name = take_pov_screenshot(shot_path)
-        except Exception:
-            shot_name = None
-
-    snap = {
-        "timestamp_kst": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "level": level,
-        "area_level": area_level,
-        "act": act,
-        "zone": zone,
-        "stage": stage,
-        "prev_stage": prev_stage,
-        "stage_changed": prev_stage is not None and prev_stage != stage,
-        "screenshot": shot_name,
-        "advice_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:12],
-        "advice_lines": len(text.splitlines()),
-    }
-    try:
-        os.makedirs(SNAPSHOT_DIR, exist_ok=True)
-        snap_path = os.path.join(SNAPSHOT_DIR, f"{stamp}_lv{level if level is not None else 'unknown'}.json")
-        with open(snap_path, "w", encoding="utf-8") as f:
-            json.dump(snap, f, ensure_ascii=False, indent=2)
-        with open(LATEST_PATH, "w", encoding="utf-8") as f:
-            json.dump(snap, f, ensure_ascii=False, indent=2)
-        prune_snapshots()
-    except Exception as e:
-        print(f"snapshot: save failed: {e!r}", file=sys.stderr)
-    return snap
-
-
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--no-screenshot", action="store_true",
-                        help="skip the POV screenshot (manual / headless runs)")
-    args = parser.parse_args()
-
     state = extract_state()
     level = to_int(state.get("LEVEL"))
     area_level = to_int(state.get("AREA_LEVEL"))
@@ -525,14 +448,10 @@ def main():
             f"zone={zone} stage={stage_for(eff_level, act)} "
             f"level_is_area={level_is_area}\n"
         )
-    snap = save_snapshot(level, area_level, act, zone,
-                         stage_for(eff_level, act), text,
-                         take_shot=not args.no_screenshot)
+    refresh_pob_background()
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)} "
-        f"snapshot_stage_changed={snap.get('stage_changed')} "
-        f"screenshot={snap.get('screenshot')}"
+        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)}"
     )
     return 0
 
