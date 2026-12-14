@@ -425,7 +425,8 @@ STAGES = {
         ],
         [
             "- [정신력] Wild Protector Lv20: Minion Splash I Lv1⚠레벨업금지 + Lightning Attunement Lv20",
-            "- [정신력] Skeletal Warriors Lv19까지만, Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
+            "- [정신력·아이템] Skeletal Warriors Lv19까지만: Last Gasp Lv1⚠레벨업금지",
+            "- [정신력] Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
             "- [일반] Pain Offering Lv20: Meat Shield I Lv20 + Danse Macabre Lv1⚠레벨업금지",
             "- [정신력] Ravenous Swarm Lv19까지만: Corrosion Lv1⚠레벨업금지 + Brutality II Lv20",
             "- [일반] Freezing Mark Lv20: Mark for Death I Lv1⚠레벨업금지",
@@ -450,7 +451,8 @@ STAGES = {
         ],
         [
             "- [정신력] Wild Protector Lv20: Minion Splash I Lv1⚠레벨업금지 + Lightning Attunement Lv20",
-            "- [정신력] Skeletal Warriors Lv19까지만, Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
+            "- [정신력·아이템] Skeletal Warriors Lv19까지만: Last Gasp Lv1⚠레벨업금지",
+            "- [정신력] Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
             "- [일반] Pain Offering Lv20: Meat Shield I Lv20 + Danse Macabre Lv1⚠레벨업금지",
             "- [정신력] Ravenous Swarm Lv19까지만: Corrosion Lv1⚠레벨업금지 + Brutality II Lv20",
         ],
