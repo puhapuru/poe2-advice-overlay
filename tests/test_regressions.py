@@ -176,3 +176,33 @@ def test_guide_gap_lines():
     assert guide_gap_lines("transition", full)[-1] == "- 가이드 세팅 완료"
     assert guide_gap_lines("transition", {}) == []
     assert guide_gap_lines("early", full) == []
+
+
+def test_pob_code_decode():
+    import base64, zlib
+    from pob_fetch import decode_pob_code
+    xml = """<PathOfBuilding><Build level="23">
+      <PlayerStat stat="Life" value="500"/>
+      <PlayerStat stat="FireResist" value="-15"/>
+    </Build>
+    <Skills><Skill>
+      <Gem nameSpec="Wild Protector" level="7"/>
+      <Gem nameSpec="Minion Splash I" level="1"/>
+    </Skill></Skills>
+    <Items>
+      <Item id="1">Rarity: MAGIC
+Crimson Amulet
+Item Level: 4
++10 to maximum Life</Item>
+      <Slot name="Amulet" itemId="1"/>
+    </Items>
+    <Tree><Spec nodes="1,2,3"/></Tree>
+    </PathOfBuilding>"""
+    code = base64.urlsafe_b64encode(zlib.compress(xml.encode())).decode()
+    build = decode_pob_code(code)
+    assert build["level"] == 23
+    assert build["figures"]["FireResist"] == -15
+    assert build["skills"][0]["gems"][0]["name"]["en"] == "Wild Protector"
+    assert build["skills"][0]["gems"][1]["support"] is True
+    assert build["items"][0]["type"] == "Amulet"
+    assert build["tree_allocated"] == 3

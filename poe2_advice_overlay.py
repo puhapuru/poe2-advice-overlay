@@ -47,6 +47,14 @@ def pob_url_ok(url):
     return bool(url) and POB_URL_RE.match(url.strip()) is not None
 
 
+def pob_code_ok(text):
+    """True for a pasted PoB export code (long base64, no spaces)."""
+    if not text:
+        return False
+    s = text.strip()
+    return len(s) >= 100 and re.fullmatch(r"[A-Za-z0-9+/=_-]+", s) is not None
+
+
 def extract_pob_url(text):
     """Find a PoB KR share link inside pasted/clipboard text, or ''."""
     if not text:
@@ -682,17 +690,17 @@ class Overlay:
 
         def on_save():
             url = entry.get().strip()
-            if not pob_url_ok(url):
-                status.configure(text="PoB KR 공유 링크 형식이 아니에요.")
+            is_code = not pob_url_ok(url) and pob_code_ok(url)
+            if not pob_url_ok(url) and not is_code:
+                status.configure(text="PoB 링크나 코드 형식이 아니에요.")
                 return
             try:
                 from datetime import datetime, timedelta, timezone
                 from atomic_write import write_json
                 now = datetime.now(timezone(timedelta(hours=9)))
-                write_json(POB_CONFIG_PATH, {
-                    "pob_url": url,
-                    "updated_at_kst": now.strftime("%Y-%m-%d %H:%M:%S"),
-                })
+                data = {"updated_at_kst": now.strftime("%Y-%m-%d %H:%M:%S")}
+                data["pob_code" if is_code else "pob_url"] = url
+                write_json(POB_CONFIG_PATH, data)
             except Exception as e:
                 status.configure(text="저장 실패: %r" % (e,))
                 return

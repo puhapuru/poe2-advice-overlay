@@ -24,11 +24,14 @@ which is what PoB measures. Skill guidance stays in the static stage
 guide in update_advice_local.py.
 """
 
+import base64
 import json
 import os
 import re
 import sys
 import urllib.request
+import xml.etree.ElementTree as ET
+import zlib
 from datetime import datetime, timedelta, timezone
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -56,15 +59,125 @@ SLOT_KO = {
 
 
 def load_config():
+    """Return {"url": ...} or {"code": ...} from pob_config.json."""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
         url = (data.get("pob_url") or "").strip()
         if POB_RE.match(url):
-            return url.rstrip("/")
+            return {"url": url.rstrip("/")}
+        code = (data.get("pob_code") or "").strip()
+        if code:
+            return {"code": code}
     except Exception:
         pass
     return None
+
+
+def decode_pob_code(code):
+    """Decode a Path of Building export code into the build dict shape
+    fetch_build returns. Code = base64url(zlib(XML)). Local only."""
+    raw = code.strip().replace("-", "+").replace("_", "/")
+    raw += "=" * (-len(raw) % 4)
+    xml_text = zlib.decompress(base64.b64decode(raw)).decode("utf-8")
+    root = ET.fromstring(xml_text)
+
+    build_el = root.find("Build")
+    level = None
+    figures = {}
+    if build_el is not None:
+        try:
+            level = int(build_el.get("level"))
+        except (TypeError, ValueError):
+            pass
+        for stat in build_el.findall("PlayerStat"):
+            name, val = stat.get("stat"), stat.get("value")
+            try:
+                figures[name] = float(val)
+            except (TypeError, ValueError):
+                pass
+    for k in list(figures):
+        if figures[k] == int(figures[k]):
+            figures[k] = int(figures[k])
+
+    skills = []
+    skills_el = root.find("Skills")
+    if skills_el is not None:
+        for sk in skills_el.findall("Skill"):
+            gems = []
+            for i, gem in enumerate(sk.findall("Gem")):
+                name = gem.get("nameSpec") or ""
+                if not name:
+                    continue
+                try:
+                    glvl = int(gem.get("level"))
+                except (TypeError, ValueError):
+                    glvl = None
+                gems.append({
+                    "name": {"en": name, "ko": name},
+                    "level": glvl,
+                    "support": i > 0,
+                })
+            if gems:
+                skills.append({"gems": gems})
+
+    slot_type = {
+        "Helmet": "Helmet", "Gloves": "Gloves", "Boots": "Boots",
+        "Belt": "Belt", "Amulet": "Amulet", "Ring 1": "Ring",
+        "Ring 2": "Ring", "Body Armour": "Body Armour",
+    }
+    items = []
+    items_el = root.find("Items")
+    if items_el is not None:
+        by_id = {}
+        for it in items_el.findall("Item"):
+            by_id[it.get("id")] = (it.text or "").strip()
+        for slot in items_el.findall("Slot"):
+            raw_item = by_id.get(slot.get("itemId"), "")
+            if not raw_item:
+                continue
+            lines = [ln.strip() for ln in raw_item.splitlines() if ln.strip()]
+            rarity = "NORMAL"
+            for ln in lines:
+                if ln.startswith("Rarity:"):
+                    rarity = ln.split(":", 1)[1].strip().upper()
+            stype = slot_type.get(slot.get("name"))
+            if stype is None and "Crossbow" in raw_item:
+                stype = "Crossbow"
+            explicit = [ln for ln in lines
+                        if not ln.startswith(("Rarity:", "Item Level:",
+                                              "Quality:", "Sockets:",
+                                              "LevelReq:", "Implicits:"))]
+            items.append({
+                "type": stype,
+                "rarity": rarity,
+                "name": {"en": lines[1] if len(lines) > 1 else "?",
+                         "ko": lines[1] if len(lines) > 1 else "?"},
+                "raw": raw_item,
+                "sections": [{"kind": "explicit",
+                              "lines": [{"text": {"en": ln}}
+                                        for ln in explicit]}],
+            })
+
+    tree_allocated = 0
+    tree_el = root.find("Tree")
+    if tree_el is not None:
+        spec = tree_el.find("Spec")
+        if spec is not None and spec.get("nodes"):
+            tree_allocated = len([n for n in spec.get("nodes").split(",") if n])
+
+    main_skill = {}
+    if skills:
+        main_skill = skills[0]["gems"][0]["name"]
+    return {
+        "level": level,
+        "share_id": None,
+        "figures": figures,
+        "items": items,
+        "skills": skills,
+        "main_skill": main_skill,
+        "tree_allocated": tree_allocated,
+    }
 
 
 def extract_json_value(text, key, start_idx=0):
@@ -297,18 +410,22 @@ def snapshot_is_fresh():
 
 def _main():
     force = "--force" in sys.argv
-    url = load_config()
-    if not url:
+    cfg = load_config()
+    if not cfg:
         print("pob_fetch: no pob_config.json (run set_pob.py first)", file=sys.stderr)
         return 2
     if not force and snapshot_is_fresh():
         print("pob_fetch: cache fresh (<5min), skipping")
         return 0
     try:
-        build = fetch_build(url)
+        if "code" in cfg:
+            build = decode_pob_code(cfg["code"])
+        else:
+            build = fetch_build(cfg["url"])
     except Exception as e:
         print(f"pob_fetch: fetch failed: {e!r} (keeping cached snapshot)", file=sys.stderr)
         return 1
+    url = cfg.get("url")
     now = datetime.now(KST)
     fetched_at = now.strftime("%Y-%m-%d %H:%M:%S")
     checklist = derive_checklist(build, now.strftime("%m/%d"))
