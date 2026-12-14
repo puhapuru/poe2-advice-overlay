@@ -101,9 +101,9 @@ def decode_pob_code(code):
             figures[k] = int(figures[k])
 
     skills = []
-    skills_el = root.find("Skills")
-    if skills_el is not None:
-        for sk in skills_el.findall("Skill"):
+    # PoB XML nests Skill under Skills/SkillSet; search the whole tree.
+    for sk in root.iter("Skill"):
+        if True:
             gems = []
             for i, gem in enumerate(sk.findall("Gem")):
                 name = gem.get("nameSpec") or ""
@@ -127,12 +127,11 @@ def decode_pob_code(code):
         "Ring 2": "Ring", "Body Armour": "Body Armour",
     }
     items = []
-    items_el = root.find("Items")
-    if items_el is not None:
+    if True:
         by_id = {}
-        for it in items_el.findall("Item"):
+        for it in root.iter("Item"):
             by_id[it.get("id")] = (it.text or "").strip()
-        for slot in items_el.findall("Slot"):
+        for slot in root.iter("Slot"):
             raw_item = by_id.get(slot.get("itemId"), "")
             if not raw_item:
                 continue
