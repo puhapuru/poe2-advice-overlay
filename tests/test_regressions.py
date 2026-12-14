@@ -3,6 +3,7 @@ import json
 from atomic_write import write_bytes, write_json, write_text
 from pob_fetch import extract_json_value, extract_level
 from process_lock import process_lock
+from poe2_advice_overlay import combo_pressed
 
 
 def test_extract_json_value_handles_trailing_whitespace():
@@ -41,3 +42,8 @@ def test_process_lock_rejects_second_owner(tmp_path):
         with process_lock(str(lock_path)) as second:
             assert second is False
     assert not lock_path.exists()
+
+
+def test_lt_plus_start_combo_is_detected():
+    assert combo_pressed(["LT", 0x0010], buttons=0x0010, lt=200, rt=0)
+    assert not combo_pressed(["LT", 0x0010], buttons=0x0010, lt=100, rt=0)
