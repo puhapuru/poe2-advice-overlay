@@ -55,6 +55,7 @@ POB_CONFIG_PATH = os.path.join(OVERLAY_DIR, "pob_config.json")
 POB_SNAPSHOT_PATH = os.path.join(OVERLAY_DIR, "pob_snapshot.json")
 BUILD_STATUS_PATH = os.path.join(OVERLAY_DIR, "build_status.json")
 BUILD_CONFIG_PATH = os.path.join(OVERLAY_DIR, "build_config.json")
+CHARACTER_CONFIG_PATH = os.path.join(OVERLAY_DIR, "character_config.json")
 
 # PoE2 Kakao log. Override with the POE2_LOG_PATH environment variable.
 LOG_PATH = os.environ.get(
@@ -201,6 +202,26 @@ def build_alert_lines():
     return lines
 
 
+def load_character_name():
+    """Return the locally configured character name, or an empty string."""
+    try:
+        with open(CHARACTER_CONFIG_PATH, "r", encoding="utf-8") as f:
+            value = json.load(f).get("character_name", "")
+        return value.strip() if isinstance(value, str) else ""
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
+def level_pattern(name):
+    """Match only the configured character's level-up message."""
+    if not name:
+        return re.compile(r"님이 (\\d+)레벨이 되었습니다")
+    return re.compile(
+        r"(?:^|[\\s:\\]])" + re.escape(name)
+        + r"(?:\\s*\\([^)]*\\))?\\s*님이 (\\d+)레벨이 되었습니다"
+    )
+
+
 def extract_state():
     """Read the local game log and extract level/zone/act."""
     state = {}
@@ -239,6 +260,10 @@ def extract_state():
             break
     state["AREA_CODE"] = code
     state["AREA_LEVEL"] = alvl
+    # A new character may not have emitted a level-up line yet. Infer level 1
+    # only when the log also identifies a very early area.
+    if name and not lvl and alvl and int(alvl) <= 3:
+        state["LEVEL"] = "1"
     act = ""
     m2 = re.match(r"^G(\d+)_", code)
     if m2:
@@ -265,8 +290,8 @@ def to_int(s):
         return None
 
 
-def stage_for(level, act):
-    """Map character level (+act) to a build stage key."""
+def stage_for(level, act, area_code=""):
+    """Map level/act to a stage; avoid guessing minion when act parsing fails."""
     if level is None:
         return "unknown"
     if level <= 1:
@@ -277,9 +302,16 @@ def stage_for(level, act):
         return "mid"
     if level <= 21:
         return "late"
+    if act in (1, 2):
+        return "transition"
     if act is not None and act >= 3:
         return "minion"
-    return "transition"
+    # Interludes/endgame may not expose a numeric act. Use an explicit
+    # campaign area prefix when available; otherwise retain generic advice.
+    match = re.match(r"^G(\\d+)_", area_code or "")
+    if match:
+        return "transition" if int(match.group(1)) <= 2 else "minion"
+    return "unknown"
 
 
 # Stage-specific blocks: (지금 할 일, 보조 젬, 패시브, 다음 목표)
@@ -456,6 +488,8 @@ def render_advice(level, zone, act, area_level, level_is_area):
         f"[헌트리스 {lvl_disp} — {zone_disp} ({act_disp}) | 업데이트 {now_kst}{lvl_note}]"
     )
     alerts = build_alert_lines()
+    if not load_character_name():
+        alerts.append("[알림] 캐릭터 이름 미설정 — python set_character.py 실행 필요")
     if alerts:
         lines.append("")
         lines.extend(alerts)
@@ -525,7 +559,7 @@ def main():
 
     state_text = (
         f"level={level} area_level={area_level} act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act)} "
+        f"zone={zone} stage={stage_for(eff_level, act, state.get("AREA_CODE", ""))} "
         f"level_is_area={level_is_area}\n"
     )
     write_text(STATE_FILE, state_text)
@@ -533,7 +567,7 @@ def main():
     refresh_build_background()
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)}"
+        f"zone={zone} stage={stage_for(eff_level, act, state.get("AREA_CODE", ""))} lines={len(lines)}"
     )
     return 0
 
