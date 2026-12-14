@@ -301,6 +301,7 @@ class Overlay:
         self.visible = False
         self.last_hint = None
         self.refreshing = False
+        self.refresh_thread = None
 
         root.title("PoE2 조언")
         root.overrideredirect(True)
@@ -409,13 +410,22 @@ class Overlay:
         self.refreshing = True
 
         def worker():
-            ok = refresh_advice()
-            try:
-                self.root.after(0, lambda: self._finish_refresh(ok))
-            except Exception:
-                self.refreshing = False
+            self.refresh_result = refresh_advice()
 
-        threading.Thread(target=worker, name="advice-refresh", daemon=True).start()
+        self.refresh_thread = threading.Thread(
+            target=worker, name="advice-refresh", daemon=True
+        )
+        self.refresh_thread.start()
+        self.root.after(100, self._check_refresh)
+
+    def _check_refresh(self):
+        # Poll from Tk's own event loop; worker threads never call Tk APIs.
+        if self.refresh_thread is not None and self.refresh_thread.is_alive():
+            self.root.after(100, self._check_refresh)
+            return
+        ok = getattr(self, "refresh_result", False)
+        self.refresh_thread = None
+        self._finish_refresh(ok)
 
     def _finish_refresh(self, ok):
         self.refreshing = False
