@@ -215,12 +215,11 @@ def load_character_name():
 def level_pattern(name):
     """Match only the configured character's level-up message."""
     if not name:
-        return re.compile(r"님이 (\\d+)레벨이 되었습니다")
+        return re.compile(r"님이 (\d+)레벨이 되었습니다")
     return re.compile(
-        r"(?:^|[\\s:\\]])" + re.escape(name)
-        + r"(?:\\s*\\([^)]*\\))?\\s*님이 (\\d+)레벨이 되었습니다"
+        r"(?:^|[\s:\]])" + re.escape(name)
+        + r"(?:\s*\([^)]*\))?\s*님이 (\d+)레벨이 되었습니다"
     )
-
 
 def extract_state():
     """Read the local game log and extract level/zone/act."""
@@ -539,6 +538,7 @@ def main():
     area_level = to_int(state.get("AREA_LEVEL"))
     act = to_int(state.get("ACT"))
     zone = state.get("ZONE") or ""
+    area_code = state.get("AREA_CODE") or ""
 
     level_is_area = False
     eff_level = level
@@ -550,7 +550,7 @@ def main():
         print("update_advice_local: no usable level/zone; keeping previous advice.txt")
         return 0
 
-    lines = render_advice(eff_level, zone, act, area_level, level_is_area, state.get("AREA_CODE", ""))
+    lines = render_advice(eff_level, zone, act, area_level, level_is_area, area_code)
     if len(lines) > 42:
         lines = lines[:42]
     text = "\n".join(lines) + "\n"
