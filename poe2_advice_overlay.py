@@ -466,7 +466,7 @@ class Overlay:
         # 레이어드 창은 위치 이동 시 컴포지터가 표면을 다시 그리므로 1px 넛지로 강제 재그리기.
         try:
             g = self.root.geometry()
-            match = re.match(r"^(\\d+x\\d+)([+-]\\d+)([+-]\\d+)$", g)
+            match = re.match(r"^(\d+x\d+)([+-]\d+)([+-]\d+)$", g)
             if not match:
                 raise ValueError("unrecognized Tk geometry: %s" % g)
             size, px, py = match.groups()
