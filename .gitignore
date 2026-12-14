@@ -11,3 +11,6 @@ __pycache__/
 *.pyc
 *.log
 build_status.json
+.pob_fetch.lock
+.build_update.lock
+character_config.json

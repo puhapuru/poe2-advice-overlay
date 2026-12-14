@@ -13,13 +13,19 @@ PoE2 조언 오버레이 (카카오 버전 / Xbox 패드 토글)
 - 토글 조합: 게임에서 안 쓰는 패드 버튼 2개. 첫 실행 시 설정 모드에서
   2개를 동시에 누르면 overlay_config.json에 저장됨.
 - 게임에는 아무 입력도 보내지 않음. 패드 상태를 읽기만 함 (XInput).
+- 작업 표시줄 트레이 아이콘(선택 사항, pystray 필요): 조언 토글,
+  PoB 링크 붙여넣기 설정, 종료. pystray가 없으면 트레이만 빠지고
+  오버레이는 그대로 동작함.
 """
 import atexit
 import ctypes
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
+import re
 import tkinter as tk
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +34,24 @@ ADVICE_PATH = os.path.join(BASE_DIR, "advice.txt")
 PID_PATH = os.path.join(BASE_DIR, "overlay.pid")
 LOG_PATH = os.path.join(BASE_DIR, "overlay.log")
 UPDATER_PATH = os.path.join(BASE_DIR, "update_advice_local.py")
+POB_CONFIG_PATH = os.path.join(BASE_DIR, "pob_config.json")
+POB_FETCH_PATH = os.path.join(BASE_DIR, "pob_fetch.py")
+
+POB_URL_RE = re.compile(r"^https://pob\.co\.kr/poe2/b/[A-Za-z0-9_-]+/?$")
+POB_URL_SEARCH_RE = re.compile(r"https://pob\.co\.kr/poe2/b/[A-Za-z0-9_-]+/?")
+
+
+def pob_url_ok(url):
+    """True only for a PoB KR share link (same rule as set_pob.py)."""
+    return bool(url) and POB_URL_RE.match(url.strip()) is not None
+
+
+def extract_pob_url(text):
+    """Find a PoB KR share link inside pasted/clipboard text, or ''."""
+    if not text:
+        return ""
+    m = POB_URL_SEARCH_RE.search(text)
+    return m.group(0) if m else ""
 
 # ---------------------------------------------------------------- XInput
 # XInput.h의 버튼 비트 (Xbox 컨트롤러 표준). 트리거는 아날로그라 제외.
@@ -151,13 +175,27 @@ def button_names(mask):
     return [name for bit, name in sorted(BTN_NAMES.items()) if mask & bit]
 
 
+def pressed_inputs(buttons, lt, rt):
+    """Return currently pressed setup inputs; triggers are stored as names."""
+    triggers = [name for name, value in (("LT", lt), ("RT", rt))
+                if value >= TRIGGER_THRESHOLD]
+    return triggers + [bit for bit in BTN_NAMES if buttons & bit]
+
+
 def log(msg):
     try:
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 1024 * 1024:
+            backup = LOG_PATH + ".1"
+            try:
+                if os.path.exists(backup):
+                    os.remove(backup)
+                os.replace(LOG_PATH, backup)
+            except OSError:
+                pass
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(msg + "\n")
     except Exception:
         pass
-
 
 # ---------------------------------------------------------------- 설정/조언
 def _combo_item_ok(item):
@@ -199,8 +237,8 @@ def save_combo(bits):
         "combo_names": names,
         "note": "토글할 패드 입력 2개. LT/RT는 아날로그 트리거(150 이상이면 눌림). 다시 설정하려면 이 파일을 지우고 오버레이를 재시작하세요.",
     }
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    from atomic_write import write_json
+    write_json(CONFIG_PATH, data)
 
 
 def refresh_advice():
@@ -210,13 +248,16 @@ def refresh_advice():
         if not os.path.exists(UPDATER_PATH):
             return False
         # 같은 파이썬(pythonw)으로 실행 — 콘솔 창 없음. 최대 15초 대기.
-        subprocess.run(
+        res = subprocess.run(
             [sys.executable, UPDATER_PATH],
             cwd=BASE_DIR,
             timeout=15,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        if res.returncode != 0:
+            log("조언 갱신 실패: updater exit code=%d" % res.returncode)
+            return False
         # 성공 로그: 토글 갱신이 실제로 돌았는지 overlay.log에서 확인 가능
         try:
             head = load_advice().splitlines()[0] if os.path.exists(ADVICE_PATH) else "(없음)"
@@ -276,7 +317,7 @@ def apply_window_style(hwnd):
             ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
         ]
         user32.SetWindowPos.restype = ctypes.c_int
-        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0023)
+        user32.SetWindowPos(hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0023)
         return True
     except Exception as e:
         log("윈도우 스타일 설정 실패: %r" % (e,))
@@ -293,8 +334,15 @@ class Overlay:
         self.last_buttons = 0
         self.last_lt = 0
         self.last_rt = 0
+        self.last_pressed = []
         self.visible = False
         self.last_hint = None
+        self.refreshing = False
+        self.refresh_thread = None
+        self.ui_queue = queue.Queue()
+        self.tray_icon = None
+        self.pob_dialog = None
+        self.pob_status = None
 
         root.title("PoE2 조언")
         root.overrideredirect(True)
@@ -327,7 +375,7 @@ class Overlay:
         self.text.configure(state="disabled")
 
         if self.setup_mode:
-            self.render_setup(0)
+            self.render_setup([])
             self.root.deiconify()
             self.visible = True
         else:
@@ -342,6 +390,7 @@ class Overlay:
 
         root.after(100, self._apply_style)
         root.after(50, self.poll)
+        self.start_tray()
 
     def _apply_style(self):
         try:
@@ -377,13 +426,14 @@ class Overlay:
         except Exception:
             pass
 
-    def render_setup(self, buttons):
+    def render_setup(self, pressed):
         self.header.configure(text="PoE2 조언 — 토글 버튼 설정 중")
         if XINPUT is None:
             hint = "XInput DLL을 찾을 수 없습니다. 패드를 인식할 수 없습니다."
         else:
-            names = button_names(buttons)
-            hint = "지금 눌린 버튼: " + (" + ".join(names) if names else "(없음)")
+            names = [item if isinstance(item, str) else BTN_NAMES[item]
+                     for item in pressed]
+            hint = "지금 눌린 입력: " + (" + ".join(names) if names else "(없음)")
         body = (
             "토글할 패드 버튼 2개를 동시에 눌러주세요.\n\n"
             "게임에서 안 쓰는 버튼 2개를 고르세요.\n"
@@ -397,11 +447,47 @@ class Overlay:
             self.last_hint = body
             self.set_text(body)
 
+    def _start_refresh(self):
+        if self.refreshing:
+            return
+        self.refreshing = True
+
+        def worker():
+            self.refresh_result = refresh_advice()
+
+        self.refresh_thread = threading.Thread(
+            target=worker, name="advice-refresh", daemon=True
+        )
+        self.refresh_thread.start()
+        self.root.after(100, self._check_refresh)
+
+    def _check_refresh(self):
+        # Poll from Tk's own event loop; worker threads never call Tk APIs.
+        if self.refresh_thread is not None and self.refresh_thread.is_alive():
+            self.root.after(100, self._check_refresh)
+            return
+        ok = getattr(self, "refresh_result", False)
+        self.refresh_thread = None
+        self._finish_refresh(ok)
+
+    def _finish_refresh(self, ok):
+        self.refreshing = False
+        if not self.visible:
+            return
+        if ok:
+            self.set_text(load_advice())
+            try:
+                self.text.yview_moveto(0)
+            except Exception:
+                pass
+        else:
+            log("갱신 실패 — 기존 조언 표시 유지")
+
     def show_advice(self):
         names = combo_display(self.combo)
         self.header.configure(text="PoE2 조언  (숨기기: %s · 스크롤: 우측 스틱)" % names)
         # 켜질 때마다 로그에서 최신 정보를 읽어 advice.txt를 갱신한 뒤 표시
-        refresh_advice()
+        self._start_refresh()
         self._new_text_widget()
         self.set_text(load_advice())
         # 켤 때마다 맨 위부터 보여주기
@@ -422,13 +508,15 @@ class Overlay:
         # update_idletasks만으로는 다시 그려지지 않았음 (22:27 스크린샷 확인).
         # 레이어드 창은 위치 이동 시 컴포지터가 표면을 다시 그리므로 1px 넛지로 강제 재그리기.
         try:
-            g = self.root.geometry()  # 예: "460x720+3380+20"
-            size, _, pos = g.partition("+")
-            px, py = pos.split("+")
+            g = self.root.geometry()
+            match = re.match(r"^(\d+x\d+)([+-]\d+)([+-]\d+)$", g)
+            if not match:
+                raise ValueError("unrecognized Tk geometry: %s" % g)
+            size, px, py = match.groups()
             x0, y0 = int(px), int(py)
-            self.root.geometry("%s+%d+%d" % (size, x0 + 1, y0))
+            self.root.geometry(f"{size}{x0 + 1:+d}{y0:+d}")
             self.root.update_idletasks()
-            self.root.geometry("%s+%d+%d" % (size, x0, y0))
+            self.root.geometry(f"{size}{x0:+d}{y0:+d}")
             self.root.update_idletasks()
             log("화면 넛지 완료: %s" % g)
         except Exception as e:
@@ -454,10 +542,191 @@ class Overlay:
         else:
             self.show_advice()
 
+    # ------------------------------------------------------------ 트레이/PoB
+    def _drain_ui_queue(self):
+        """Tray/dialog callbacks run on other threads; they only enqueue
+        actions here so every Tk call stays on the Tk event loop."""
+        while True:
+            try:
+                action = self.ui_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                if action == "toggle":
+                    self.toggle()
+                elif action == "pob_dialog":
+                    self.open_pob_dialog()
+                elif action == "quit":
+                    self.quit_overlay()
+                elif isinstance(action, tuple) and action[0] == "pob_fetch_done":
+                    ok = action[1]
+                    log("PoB 링크 저장 후 조회 %s" % ("완료" if ok else "실패"))
+                    if self.pob_status is not None:
+                        try:
+                            self.pob_status.configure(
+                                text="조회 완료 — 조언을 갱신했어요." if ok
+                                else "조회 실패 — 링크를 확인하세요."
+                            )
+                        except Exception:
+                            pass
+                    if ok and self.visible:
+                        self._start_refresh()
+            except Exception as e:
+                log("UI 큐 처리 오류: %r" % (e,))
+
+    def start_tray(self):
+        """Taskbar tray icon (optional pystray). Without pystray the
+        overlay still runs; only the tray icon/menu are missing."""
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except Exception as e:
+            log("트레이 아이콘 없음 (pystray 미설치): %r" % (e,))
+            return
+        try:
+            img = Image.new("RGB", (64, 64), "#1a1a1a")
+            draw = ImageDraw.Draw(img)
+            draw.rectangle([4, 4, 60, 60], outline="#ffd54a", width=4)
+            draw.text((24, 18), "P", fill="#ffd54a")
+            menu = pystray.Menu(
+                pystray.MenuItem("조언 보기/숨기기",
+                                 lambda icon, item: self.ui_queue.put("toggle")),
+                pystray.MenuItem("PoB 링크 설정...",
+                                 lambda icon, item: self.ui_queue.put("pob_dialog")),
+                pystray.MenuItem("종료",
+                                 lambda icon, item: self.ui_queue.put("quit")),
+            )
+            self.tray_icon = pystray.Icon(
+                "poe2-advice-overlay", img, "PoE2 조언 오버레이", menu
+            )
+            self.tray_icon.run_detached()
+            log("트레이 아이콘 시작")
+        except Exception as e:
+            log("트레이 아이콘 시작 실패: %r" % (e,))
+            self.tray_icon = None
+
+    def quit_overlay(self):
+        log("트레이 메뉴로 종료")
+        try:
+            if self.tray_icon is not None:
+                self.tray_icon.stop()
+        except Exception:
+            pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def open_pob_dialog(self):
+        """Small dialog to paste a PoB KR share link without a terminal."""
+        if self.pob_dialog is not None:
+            try:
+                self.pob_dialog.lift()
+                self.pob_dialog.focus_force()
+                return
+            except Exception:
+                self.pob_dialog = None
+        dlg = tk.Toplevel(self.root)
+        self.pob_dialog = dlg
+        dlg.title("PoB 링크 설정")
+        dlg.configure(bg="#1a1a1a")
+        dlg.attributes("-topmost", True)
+        dlg.geometry("520x170")
+        tk.Label(
+            dlg, text="PoB KR 공유 링크를 붙여넣으세요 (https://pob.co.kr/poe2/b/...)",
+            font=("맑은 고딕", 10), bg="#1a1a1a", fg="#e8e8e8", anchor="w",
+            padx=12, pady=8,
+        ).pack(fill="x")
+        entry = tk.Entry(dlg, font=("맑은 고딕", 10), width=64)
+        entry.pack(fill="x", padx=12)
+        # Prefill: clipboard link first, else the currently saved link.
+        prefill = ""
+        try:
+            prefill = extract_pob_url(self.root.clipboard_get())
+        except Exception:
+            pass
+        if not prefill:
+            try:
+                with open(POB_CONFIG_PATH, "r", encoding="utf-8") as f:
+                    prefill = json.load(f).get("pob_url", "")
+            except Exception:
+                prefill = ""
+        if prefill:
+            entry.insert(0, prefill)
+            entry.select_range(0, "end")
+        status = tk.Label(
+            dlg, text="", font=("맑은 고딕", 9), bg="#1a1a1a",
+            fg="#ffd54a", anchor="w", padx=12, pady=4,
+        )
+        status.pack(fill="x")
+        self.pob_status = status
+
+        def on_close():
+            self.pob_dialog = None
+            self.pob_status = None
+            dlg.destroy()
+
+        def on_clipboard():
+            try:
+                url = extract_pob_url(self.root.clipboard_get())
+            except Exception:
+                url = ""
+            if url:
+                entry.delete(0, "end")
+                entry.insert(0, url)
+                status.configure(text="클립보드에서 링크를 가져왔어요.")
+            else:
+                status.configure(text="클립보드에 PoB 링크가 없어요.")
+
+        def on_save():
+            url = entry.get().strip()
+            if not pob_url_ok(url):
+                status.configure(text="PoB KR 공유 링크 형식이 아니에요.")
+                return
+            try:
+                from datetime import datetime, timedelta, timezone
+                from atomic_write import write_json
+                now = datetime.now(timezone(timedelta(hours=9)))
+                write_json(POB_CONFIG_PATH, {
+                    "pob_url": url,
+                    "updated_at_kst": now.strftime("%Y-%m-%d %H:%M:%S"),
+                })
+            except Exception as e:
+                status.configure(text="저장 실패: %r" % (e,))
+                return
+            status.configure(text="저장됨 — 백그라운드에서 조회 중...")
+            log("PoB 링크 저장 (트레이 메뉴)")
+
+            def worker():
+                ok = False
+                try:
+                    res = subprocess.run(
+                        [sys.executable, POB_FETCH_PATH, "--force"],
+                        cwd=BASE_DIR, timeout=60,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    ok = res.returncode == 0
+                except Exception:
+                    ok = False
+                self.ui_queue.put(("pob_fetch_done", ok))
+
+            threading.Thread(target=worker, name="pob-fetch",
+                             daemon=True).start()
+
+        btns = tk.Frame(dlg, bg="#1a1a1a")
+        btns.pack(fill="x", padx=12, pady=6)
+        tk.Button(btns, text="클립보드에서 가져오기",
+                  command=on_clipboard).pack(side="left", padx=4)
+        tk.Button(btns, text="저장", command=on_save).pack(side="left", padx=4)
+        tk.Button(btns, text="닫기", command=on_close).pack(side="left", padx=4)
+        dlg.protocol("WM_DELETE_WINDOW", on_close)
+        entry.focus_set()
+
     def poll(self):
         # 콜백에서 예외가 나면 tkinter가 조용히 삼키고 창만 예전 내용으로 남길 수 있어
         # 원인을 overlay.log에 남기기 위해 여기서 잡음
         try:
+            self._drain_ui_queue()
             self._poll_step()
         except Exception as e:
             log("poll 오류: %r" % (e,))
@@ -466,20 +735,21 @@ class Overlay:
     def _poll_step(self):
         buttons, lt, rt, ry = read_gamepad()
         if self.setup_mode:
-            self.render_setup(buttons)
-            if buttons != self.last_buttons and bin(buttons).count("1") == 2:
-                bits = [b for b in BTN_NAMES if buttons & b]
-                if len(bits) == 2:
-                    self.combo = bits
-                    try:
-                        save_combo(bits)
-                    except Exception as e:
-                        log("config 저장 실패: %r" % (e,))
+            pressed = pressed_inputs(buttons, lt, rt)
+            self.render_setup(pressed)
+            if pressed != self.last_pressed and len(pressed) == 2:
+                try:
+                    save_combo(pressed)
+                except Exception as e:
+                    log("config 저장 실패: %r" % (e,))
+                else:
+                    self.combo = pressed
                     self.setup_mode = False
                     # 설정할 때 누른 조합이 바로 토글로 먹지 않게,
-                    # 버튼을 뗄 때까지 토글을 잠금
+                    # 입력을 뗄 때까지 토글을 잠금
                     self.combo_held = True
                     self.show_advice()
+            self.last_pressed = pressed
         else:
             if buttons != self.last_buttons:
                 log("buttons=%d [%s]" % (buttons, ", ".join(button_names(buttons)) or "none"))

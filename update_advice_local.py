@@ -27,9 +27,11 @@ Toggle-time automation (all local, deterministic):
      advice switches stage automatically. No agent is involved per
      toggle.
   3. Personal checklist — generated from the PoB snapshot by
-     pob_fetch.py (gear/resists only; skill presence is NOT derived,
-     because a PoB link is a snapshot of the last export, not a live
-     view of the game). A hand-written personal_checklist.json also
+     pob_fetch.py (gear/resists). Skill presence from the snapshot is
+     used only to drop already-done gem todos (e.g. the Short Fuse
+     swap) from [지금 할 일]; a PoB link is a snapshot of the last
+     export, not a live view, so it can only remove nags it proves
+     done, never add new ones. A hand-written personal_checklist.json also
      works: it is simply overwritten on the next PoB fetch. The public
      repo ships only personal_checklist.example.json.
 
@@ -55,6 +57,7 @@ POB_CONFIG_PATH = os.path.join(OVERLAY_DIR, "pob_config.json")
 POB_SNAPSHOT_PATH = os.path.join(OVERLAY_DIR, "pob_snapshot.json")
 BUILD_STATUS_PATH = os.path.join(OVERLAY_DIR, "build_status.json")
 BUILD_CONFIG_PATH = os.path.join(OVERLAY_DIR, "build_config.json")
+CHARACTER_CONFIG_PATH = os.path.join(OVERLAY_DIR, "character_config.json")
 
 # PoE2 Kakao log. Override with the POE2_LOG_PATH environment variable.
 LOG_PATH = os.environ.get(
@@ -125,10 +128,14 @@ def load_personal_checklist(stage):
     try:
         with open(PERSONAL_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
+        # Gear/resist checks stay relevant through the minion
+        # transition, so the checklist shows in late/transition/minion.
+        if stage not in ("late", "transition", "minion"):
+            return []
         if isinstance(data, list):
-            return list(data) if stage == "late" else []
+            return list(data)
         if isinstance(data, dict):
-            lines = data.get(stage, [])
+            lines = data.get(stage) or data.get("late", [])
             return list(lines) if isinstance(lines, list) else []
     except Exception:
         pass
@@ -201,20 +208,50 @@ def build_alert_lines():
     return lines
 
 
+def load_character_name():
+    """Return the locally configured character name, or an empty string."""
+    try:
+        with open(CHARACTER_CONFIG_PATH, "r", encoding="utf-8") as f:
+            value = json.load(f).get("character_name", "")
+        return value.strip() if isinstance(value, str) else ""
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
+def level_pattern(name):
+    """Match only the configured character's level-up message."""
+    if not name:
+        return re.compile(r"님이 (\d+)레벨이 되었습니다")
+    return re.compile(
+        r"(?:^|[\s:\]])" + re.escape(name)
+        + r"(?:\s*\([^)]*\))?\s*님이 (\d+)레벨이 되었습니다"
+    )
+
 def extract_state():
     """Read the local game log and extract level/zone/act."""
     state = {}
     try:
-        with open(LOG_PATH, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
+        # Read a bounded tail instead of loading the entire multi-session log.
+        with open(LOG_PATH, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            end = f.tell()
+            start = max(0, end - 4 * 1024 * 1024)
+            f.seek(start)
+            raw = f.read()
+        content = raw.decode("utf-8", errors="ignore")
+        if start:
+            newline = content.find("\n")
+            content = content[newline + 1:] if newline >= 0 else ""
     except Exception as e:
         print(f"extract: cannot read log: {e}", file=sys.stderr)
         return {}
     lines = content.splitlines()
 
     lvl = None
+    name = load_character_name()
+    pattern = level_pattern(name)
     for line in reversed(lines):
-        m = re.search(r"님이 (\d+)레벨이 되었습니다", line)
+        m = pattern.search(line)
         if m:
             lvl = m.group(1)
             break
@@ -230,6 +267,10 @@ def extract_state():
             break
     state["AREA_CODE"] = code
     state["AREA_LEVEL"] = alvl
+    # A new character may not have emitted a level-up line yet. Infer level 1
+    # only when the log also identifies a very early area.
+    if name and not lvl and alvl and int(alvl) <= 3:
+        state["LEVEL"] = "1"
     act = ""
     m2 = re.match(r"^G(\d+)_", code)
     if m2:
@@ -256,8 +297,14 @@ def to_int(s):
         return None
 
 
-def stage_for(level, act):
-    """Map character level (+act) to a build stage key."""
+def stage_for(level, act, area_code=""):
+    """Map level/act to a stage; avoid guessing minion when act parsing fails.
+
+    Minion transition starts at level 20: the Maxroll planner's
+    Campaign Minions profile and the Crossbow Respec passive variant
+    both have minLevel 20 (checked 2026-12-14). The .build profile
+    name still says Lv22, but the content starts at 20.
+    """
     if level is None:
         return "unknown"
     if level <= 1:
@@ -266,11 +313,18 @@ def stage_for(level, act):
         return "early"
     if level <= 12:
         return "mid"
-    if level <= 21:
+    if level <= 19:
         return "late"
+    if act in (1, 2):
+        return "transition"
     if act is not None and act >= 3:
         return "minion"
-    return "transition"
+    # Interludes/endgame may not expose a numeric act. Use an explicit
+    # campaign area prefix when available; otherwise retain generic advice.
+    match = re.match(r"^G(\d+)_", area_code or "")
+    if match:
+        return "transition" if int(match.group(1)) <= 2 else "minion"
+    return "unknown"
 
 
 # Stage-specific blocks: (지금 할 일, 보조 젬, 패시브, 다음 목표)
@@ -360,7 +414,7 @@ STAGES = {
         ],
         [
             "- 다음: Trial of the Sekhemas 클리어 → 첫 승급",
-            "- 22레벨 전환 준비: 골드 ~5,000 모으기",
+            "- 20레벨 미니언 전환 준비: 골드 ~5,000 모으기",
         ],
     ),
     "transition": (
@@ -381,7 +435,7 @@ STAGES = {
             "- Trusted Kinship 키스톤 필수",
         ],
         [
-            "- ExileCompass 빌드를 Campaign Minions Lv22로 교체",
+            "- ExileCompass 빌드를 Campaign Minions로 교체 (파일명 Lv22, 20레벨부터)",
             "- 장비: Rattling Sceptre / Enfolding Dawn (+100 Spirit)",
             "- 다음: 2장 보상 (Keth +2, Deshar +2)",
         ],
@@ -410,24 +464,66 @@ STAGES = {
     ),
     "unknown": (
         [
-            "- 폭발 유탄 주력",
-            "- 석궁: 물리+번개 고정 피해 높은 것",
+            "- 현재 캐릭터 레벨/지역 자동 판별에 실패했습니다",
+            "- set_character.py로 캐릭터/계정 설정을 확인하세요",
         ],
         [
-            "- Explosive Grenade: Elemental Armament + Magnified Area",
-            "- Flash Grenade: Lightning Attunement + Elemental Armament",
+            "- 자동 판별 전까지 빌드 전용 스킬 추천을 생략합니다",
+            "- set_pob.py로 PoB 빌드 링크 설정을 확인하세요",
         ],
-        ["- 패시브: Primal Instincts → Blur → Careful Aim"],
-        ["- 다음: 1장 보상 챙기기 (Crowbell +2, Una's Lute +2)"],
+        ["- 패시브: 현재 적용 중인 PoB 빌드의 다음 노드를 확인하세요"],
+        ["- 다음: 캐릭터 정보 갱신 후 오버레이를 다시 새로고침하세요"],
     ),
 }
 
 
-def render_advice(level, zone, act, area_level, level_is_area):
+
+def load_pob_skills():
+    """PoB snapshot skills as {name_en: set(supports_en)}; {} if absent."""
+    try:
+        with open(POB_SNAPSHOT_PATH, "r", encoding="utf-8") as f:
+            snap = json.load(f)
+        skills = {}
+        for s in snap.get("skills", []):
+            name = s.get("name_en")
+            if name:
+                skills[name] = set(s.get("supports_en") or [])
+        return skills
+    except Exception:
+        return {}
+
+
+def filter_done_todos(now_lines, skills=None):
+    """Drop gem todos the PoB snapshot proves are already done.
+
+    The stage table is a static target setup; without this, a finished
+    swap (e.g. Magnified Area -> Short Fuse I) keeps nagging forever.
+    Only removes lines; unknown/absent snapshot keeps everything.
+    """
+    if skills is None:
+        skills = load_pob_skills()
+    if not skills:
+        return list(now_lines)
+
+    def done(line):
+        if "동결의 징표 추가" in line:
+            return "Freezing Mark" in skills
+        if "보조 젬 교체" in line and "Short Fuse" in line:
+            return "Short Fuse I" in skills.get("Explosive Grenade", set())
+        if "Prolonged Duration I 추가" in line:
+            return "Prolonged Duration I" in skills.get("War Banner", set())
+        if "Gas Grenade + War Banner 추가" in line:
+            return "Gas Grenade" in skills and "War Banner" in skills
+        return False
+
+    return [line for line in now_lines if not done(line)]
+
+
+def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     """Build the advice text (list of lines, kept under 42)."""
-    stage = stage_for(level, act)
+    stage = stage_for(level, act, area_code)
     now_lines, gems_lines, passive_lines, next_lines = STAGES[stage]
-    now_lines = list(now_lines)
+    now_lines = filter_done_todos(list(now_lines))
     # 능묘(드레이븐 보스) 지역에 있으면 보스전 팁 추가
     if "능묘" in zone and stage in ("early", "mid"):
         now_lines.append("- 보스 드레이븐: 구르기로 장판 피하고 멀리서 유탄")
@@ -447,6 +543,8 @@ def render_advice(level, zone, act, area_level, level_is_area):
         f"[헌트리스 {lvl_disp} — {zone_disp} ({act_disp}) | 업데이트 {now_kst}{lvl_note}]"
     )
     alerts = build_alert_lines()
+    if not load_character_name():
+        alerts.append("[알림] 캐릭터 이름 미설정 — python set_character.py 실행 필요")
     if alerts:
         lines.append("")
         lines.extend(alerts)
@@ -470,7 +568,7 @@ def render_advice(level, zone, act, area_level, level_is_area):
     lines.append("[아껴둘 것]")
     lines.append("- 미가공 보조 젬: 미니언용으로 보관")
     if stage in ("early", "mid", "late"):
-        lines.append("- 골드 ~5,000: 22레벨 리스펙용")
+        lines.append("- 골드 ~5,000: 20레벨 리스펙용")
     else:
         lines.append("- 골드: 리스펙/장비 업그레이드용으로 모으기")
     if act == 1:
@@ -481,10 +579,10 @@ def render_advice(level, zone, act, area_level, level_is_area):
         lines.append("- Candlemass 생명력 +20 / Beira 냉기 저항 +10%")
     if stage in ("late", "transition"):
         lines.append("")
-        lines.append("[22레벨 전환]")
+        lines.append("[20레벨 미니언 전환]")
         lines.append("- Trial of the Sekhemas → Wild Protector 승급")
         lines.append("- 패시브 리스펙 → 미니언 전환")
-        lines.append("- ExileCompass 빌드를 Campaign Minions Lv22로 교체")
+        lines.append("- ExileCompass 빌드를 Campaign Minions로 교체 (파일명 Lv22, 20레벨부터)")
     return lines
 
 
@@ -494,6 +592,7 @@ def main():
     area_level = to_int(state.get("AREA_LEVEL"))
     act = to_int(state.get("ACT"))
     zone = state.get("ZONE") or ""
+    area_code = state.get("AREA_CODE") or ""
 
     level_is_area = False
     eff_level = level
@@ -505,26 +604,26 @@ def main():
         print("update_advice_local: no usable level/zone; keeping previous advice.txt")
         return 0
 
-    lines = render_advice(eff_level, zone, act, area_level, level_is_area)
+    lines = render_advice(eff_level, zone, act, area_level, level_is_area, area_code)
     if len(lines) > 42:
         lines = lines[:42]
     text = "\n".join(lines) + "\n"
     text = apply_translations(text, load_translations())
 
-    with open(LOCAL_ADVICE, "w", encoding="utf-8") as f:
-        f.write(text)
+    from atomic_write import write_text
+    write_text(LOCAL_ADVICE, text)
 
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        f.write(
-            f"level={level} area_level={area_level} act={act} "
-            f"zone={zone} stage={stage_for(eff_level, act)} "
-            f"level_is_area={level_is_area}\n"
-        )
+    state_text = (
+        f"level={level} area_level={area_level} act={act} "
+        f"zone={zone} stage={stage_for(eff_level, act, area_code)} "
+        f"level_is_area={level_is_area}\n"
+    )
+    write_text(STATE_FILE, state_text)
     refresh_pob_background()
     refresh_build_background()
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act)} lines={len(lines)}"
+        f"zone={zone} stage={stage_for(eff_level, act, area_code)} lines={len(lines)}"
     )
     return 0
 
