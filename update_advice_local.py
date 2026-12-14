@@ -561,7 +561,7 @@ def main():
 
     state_text = (
         f"level={level} area_level={area_level} act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act, state.get("AREA_CODE", ""))} "
+        f"zone={zone} stage={stage_for(eff_level, act, area_code)} "
         f"level_is_area={level_is_area}\n"
     )
     write_text(STATE_FILE, state_text)
@@ -569,7 +569,7 @@ def main():
     refresh_build_background()
     print(
         f"update_advice_local: level={level} (area {area_level}) act={act} "
-        f"zone={zone} stage={stage_for(eff_level, act, state.get("AREA_CODE", ""))} lines={len(lines)}"
+        f"zone={zone} stage={stage_for(eff_level, act, area_code)} lines={len(lines)}"
     )
     return 0
 
