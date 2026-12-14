@@ -3,7 +3,9 @@ import json
 from atomic_write import write_bytes, write_json, write_text
 from pob_fetch import extract_json_value, extract_level
 from process_lock import process_lock
-from poe2_advice_overlay import combo_pressed
+from poe2_advice_overlay import combo_pressed, pressed_inputs
+from update_advice_local import level_pattern, stage_for
+from build_update import filter_zip_member_matches, is_same_filter
 
 
 def test_extract_json_value_handles_trailing_whitespace():
@@ -47,3 +49,47 @@ def test_process_lock_rejects_second_owner(tmp_path):
 def test_lt_plus_start_combo_is_detected():
     assert combo_pressed(["LT", 0x0010], buttons=0x0010, lt=200, rt=0)
     assert not combo_pressed(["LT", 0x0010], buttons=0x0010, lt=100, rt=0)
+
+
+
+def test_character_level_pattern_matches_only_selected_character():
+    pattern = level_pattern("MyHero")
+    assert pattern.search("2026/12/14 01:00:00 : MyHero님이 22레벨이 되었습니다").group(1) == "22"
+    assert pattern.search("2026/12/14 01:00:00 : MyHero (헌트리스)님이 23레벨이 되었습니다").group(1) == "23"
+    assert pattern.search("2026/12/14 01:00:00 : PartyAlt님이 90레벨이 되었습니다") is None
+
+
+def test_unconfigured_character_keeps_legacy_level_pattern():
+    assert level_pattern("").search("PartyAlt님이 90레벨이 되었습니다").group(1) == "90"
+
+
+def test_stage_fallback_uses_known_area_and_avoids_guessing():
+    assert stage_for(22, 1) == "transition"
+    assert stage_for(22, None, "G3_TheMaw") == "minion"
+    assert stage_for(22, None, "EndgameMap") == "unknown"
+
+
+def test_filter_matching_does_not_confuse_strictness_levels():
+    assert is_same_filter("NeverSink-PoE2-STRICT.filter", "2-STRICT")
+    assert not is_same_filter("NeverSink-PoE2-SEMI-STRICT.filter", "2-STRICT")
+    assert is_same_filter("NeverSink's filter 2 - 2-SEMI-STRICT.filter", "2-SEMI-STRICT")
+    assert not is_same_filter("NeverSink's filter 2 - 2-VERY-STRICT.filter", "2-SEMI-STRICT")
+
+
+def test_filter_zip_member_matches_exact_style_and_trailing_space():
+    assert filter_zip_member_matches(
+        "release/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "2-SEMI-STRICT"
+    )
+    assert filter_zip_member_matches(
+        "release/(STYLE) Cobalt/NeverSink's filter 2 - 2-SEMI-STRICT (cobalt) .filter",
+        "2-SEMI-STRICT", "Cobalt"
+    )
+    assert not filter_zip_member_matches(
+        "release/(STYLE) Cobalt/NeverSink's filter 2 - 2-STRICT (cobalt).filter",
+        "2-SEMI-STRICT", "Cobalt"
+    )
+
+
+def test_pressed_inputs_includes_analog_triggers():
+    assert pressed_inputs(0x0010, 200, 0) == ["LT", 0x0010]
+    assert pressed_inputs(0, 0, 0) == []
