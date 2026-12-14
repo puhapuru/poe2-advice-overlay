@@ -391,13 +391,17 @@ class Overlay:
         except Exception:
             pass
 
-    def render_setup(self, buttons):
+    def render_setup(self, buttons, lt=0, rt=0):
         self.header.configure(text="PoE2 조언 — 토글 버튼 설정 중")
         if XINPUT is None:
             hint = "XInput DLL을 찾을 수 없습니다. 패드를 인식할 수 없습니다."
         else:
             names = button_names(buttons)
-            hint = "지금 눌린 버튼: " + (" + ".join(names) if names else "(없음)")
+            if lt >= TRIGGER_THRESHOLD:
+                names.append("LT")
+            if rt >= TRIGGER_THRESHOLD:
+                names.append("RT")
+            hint = "지금 눌린 입력: " + (" + ".join(names) if names else "(없음)")
         body = (
             "토글할 패드 버튼 2개를 동시에 눌러주세요.\n\n"
             "게임에서 안 쓰는 버튼 2개를 고르세요.\n"
@@ -518,7 +522,7 @@ class Overlay:
     def _poll_step(self):
         buttons, lt, rt, ry = read_gamepad()
         if self.setup_mode:
-            self.render_setup(buttons)
+            self.render_setup(buttons, lt, rt)
             trigger_changed = (
                 (lt >= TRIGGER_THRESHOLD) != (self.last_lt >= TRIGGER_THRESHOLD)
                 or (rt >= TRIGGER_THRESHOLD) != (self.last_rt >= TRIGGER_THRESHOLD)
