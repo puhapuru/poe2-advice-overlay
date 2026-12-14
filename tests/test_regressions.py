@@ -173,6 +173,10 @@ def test_guide_gap_lines():
         "Ravenous Swarm": {"Corrosion", "Brutality II"},
         "Freezing Mark": {"Mark for Death I"},
     }
+    # Missing tier-2 support -> procurement hint for Uncut Support Gem Lv2
+    no_danse = dict(full)
+    no_danse["Pain Offering"] = {"Meat Shield I"}
+    assert any("보조젬 Lv2 수급" in l for l in guide_gap_lines("transition", no_danse))
     assert guide_gap_lines("transition", full)[-1] == "- 가이드 세팅 완료"
     assert guide_gap_lines("transition", {}) == []
     assert guide_gap_lines("early", full) == []

@@ -582,9 +582,35 @@ def guide_gap_lines(stage, skills=None):
                 missing.append("- %s: 보조젬 %s 없음" % (skill, sup))
     if missing:
         lines.extend(missing[:8])
+        # Tier-2 supports need an Uncut Support Gem Lv2; say where to get one
+        # instead of leaving the player to guess (checked 2026-12-14).
+        if any("Danse Macabre" in m or "Brutality II" in m for m in missing):
+            lines.append(
+                "- 보조젬 Lv2 수급: 자르카 퀘스트 보상(상아 도둑/일곱 갈래 물의 도시/돌의 왕관)"
+                " · 지역 레벨 16+ 드랍 · 후드를 쓴 자 교환"
+            )
     else:
         lines.append("- 가이드 세팅 완료")
     return lines
+
+
+
+GEAR_PRIORITY = {
+    "late": [
+        "- 석궁: 물리/번개 추가 피해 > 공격 속도",
+        "- 방어구: 생명력 + 저항 (화/냉/번 균형)",
+        "- 신발 이동 속도, 목걸이·반지 생명력/저항",
+    ],
+    "transition": [
+        "- 1순위 +미니언 스킬 레벨: 셉터/투구/목걸이",
+        "- 2순위 정신력: 흉갑/목걸이/셉터 (미니언 수 결정)",
+        "- 3순위 생명력 + 저항, 신발 이동 속도",
+        "- 지능 요구 충족 확인 (젬 레벨업 막히면 지능 부족)",
+    ],
+}
+GEAR_PRIORITY["minion"] = GEAR_PRIORITY["transition"] + [
+    "- 매핑: 에너지 보호막+회피, 저항 캡 우선",
+]
 
 
 def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
@@ -630,6 +656,11 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     if personal:
         lines.append("")
         lines.extend(personal)
+    gear = GEAR_PRIORITY.get(stage)
+    if gear:
+        lines.append("")
+        lines.append("[장비 스탯 우선순위]")
+        lines.extend(gear)
     lines.append("")
     lines.append("[패시브 순서]")
     lines.extend(passive_lines)
