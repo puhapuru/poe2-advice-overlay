@@ -16,7 +16,7 @@ Toggle-time automation (all local, deterministic):
   1. PoB background refresh — the updater never fetches the network
      itself. On every toggle it spawns pob_fetch.py in the background
      (pythonw, detached, non-blocking) when the cached PoB snapshot is
-     older than 5 minutes. pob_fetch.py reads the user's PoB KR share
+     older than 1 minute. pob_fetch.py reads the user's PoB KR share
      link from pob_config.json (local only, set separately with
      set_pob.py), downloads that share page, and rewrites
      pob_snapshot.json + personal_checklist.json by fixed rules.
@@ -65,16 +65,17 @@ LOG_PATH = os.environ.get(
 )
 
 KST = timezone(timedelta(hours=9))
-POB_CACHE_TTL_MIN = 5
+POB_CACHE_TTL_MIN = 1
 
 
 def refresh_pob_background():
-    """Spawn pob_fetch.py in the background when the PoB cache is stale.
+    """Refresh the PoB snapshot at toggle time when the cache is stale.
 
-    Non-blocking, no console window, never raises: if the fetcher is
-    missing, unconfigured, or the cache is fresh, this is a no-op.
-    The current toggle shows the cached checklist; the fetch updates
-    the checklist for the next toggle.
+    Runs pob_fetch.py and waits up to 10 seconds so this toggle already
+    shows fresh PoB data. The overlay panel is already visible with the
+    previous advice and swaps in the new text when the updater finishes,
+    so the wait never blocks the toggle itself. On timeout the fetch
+    keeps running in the background for the next toggle. Never raises.
     """
     try:
         if not (os.path.exists(POB_FETCH_PATH) and os.path.exists(POB_CONFIG_PATH)):
@@ -91,10 +92,14 @@ def refresh_pob_background():
             pass  # no usable cache -> fetch in background
         kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         if os.name == "nt":
-            kwargs["creationflags"] = 0x00000008 | 0x08000000  # DETACHED + NO_WINDOW
-        else:
-            kwargs["start_new_session"] = True
-        subprocess.Popen([sys.executable, POB_FETCH_PATH], **kwargs)
+            kwargs["creationflags"] = 0x08000000  # NO_WINDOW
+        proc = subprocess.Popen(
+            [sys.executable, POB_FETCH_PATH, "--force"], **kwargs
+        )
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass  # fetch continues; next toggle picks it up
     except Exception:
         pass
 

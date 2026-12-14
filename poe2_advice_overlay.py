@@ -733,14 +733,14 @@ class Overlay:
         entry.focus_set()
 
     def _periodic_pob_refresh(self):
-        """Re-fetch the saved PoB link every 5 minutes in the background.
+        """Re-fetch the saved PoB link every minute in the background.
 
         The link itself is fixed; pob_fetch.py enforces its own cache
         TTL, so this only spawns a cheap check. Advice still refreshes
         on toggle; the snapshot behind it stays current.
         """
         now = time.monotonic()
-        if now - self.last_pob_refresh < 300:
+        if now - self.last_pob_refresh < 60:
             return
         self.last_pob_refresh = now
         try:
