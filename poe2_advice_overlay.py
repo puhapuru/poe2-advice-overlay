@@ -519,8 +519,16 @@ class Overlay:
         buttons, lt, rt, ry = read_gamepad()
         if self.setup_mode:
             self.render_setup(buttons)
-            if buttons != self.last_buttons and bin(buttons).count("1") == 2:
+            trigger_changed = (
+                (lt >= TRIGGER_THRESHOLD) != (self.last_lt >= TRIGGER_THRESHOLD)
+                or (rt >= TRIGGER_THRESHOLD) != (self.last_rt >= TRIGGER_THRESHOLD)
+            )
+            if buttons != self.last_buttons or trigger_changed:
                 bits = [b for b in BTN_NAMES if buttons & b]
+                if lt >= TRIGGER_THRESHOLD:
+                    bits.append("LT")
+                if rt >= TRIGGER_THRESHOLD:
+                    bits.append("RT")
                 if len(bits) == 2:
                     self.combo = bits
                     try:
@@ -529,7 +537,7 @@ class Overlay:
                         log("config 저장 실패: %r" % (e,))
                     self.setup_mode = False
                     # 설정할 때 누른 조합이 바로 토글로 먹지 않게,
-                    # 버튼을 뗄 때까지 토글을 잠금
+                    # 입력을 뗄 때까지 토글을 잠금
                     self.combo_held = True
                     self.show_advice()
         else:
