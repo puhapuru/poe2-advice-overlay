@@ -27,9 +27,11 @@ Toggle-time automation (all local, deterministic):
      advice switches stage automatically. No agent is involved per
      toggle.
   3. Personal checklist — generated from the PoB snapshot by
-     pob_fetch.py (gear/resists only; skill presence is NOT derived,
-     because a PoB link is a snapshot of the last export, not a live
-     view of the game). A hand-written personal_checklist.json also
+     pob_fetch.py (gear/resists). Skill presence from the snapshot is
+     used only to drop already-done gem todos (e.g. the Short Fuse
+     swap) from [지금 할 일]; a PoB link is a snapshot of the last
+     export, not a live view, so it can only remove nags it proves
+     done, never add new ones. A hand-written personal_checklist.json also
      works: it is simply overwritten on the next PoB fetch. The public
      repo ships only personal_checklist.example.json.
 
@@ -465,11 +467,53 @@ STAGES = {
 }
 
 
+
+def load_pob_skills():
+    """PoB snapshot skills as {name_en: set(supports_en)}; {} if absent."""
+    try:
+        with open(POB_SNAPSHOT_PATH, "r", encoding="utf-8") as f:
+            snap = json.load(f)
+        skills = {}
+        for s in snap.get("skills", []):
+            name = s.get("name_en")
+            if name:
+                skills[name] = set(s.get("supports_en") or [])
+        return skills
+    except Exception:
+        return {}
+
+
+def filter_done_todos(now_lines, skills=None):
+    """Drop gem todos the PoB snapshot proves are already done.
+
+    The stage table is a static target setup; without this, a finished
+    swap (e.g. Magnified Area -> Short Fuse I) keeps nagging forever.
+    Only removes lines; unknown/absent snapshot keeps everything.
+    """
+    if skills is None:
+        skills = load_pob_skills()
+    if not skills:
+        return list(now_lines)
+
+    def done(line):
+        if "동결의 징표 추가" in line:
+            return "Freezing Mark" in skills
+        if "보조 젬 교체" in line and "Short Fuse" in line:
+            return "Short Fuse I" in skills.get("Explosive Grenade", set())
+        if "Prolonged Duration I 추가" in line:
+            return "Prolonged Duration I" in skills.get("War Banner", set())
+        if "Gas Grenade + War Banner 추가" in line:
+            return "Gas Grenade" in skills and "War Banner" in skills
+        return False
+
+    return [line for line in now_lines if not done(line)]
+
+
 def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     """Build the advice text (list of lines, kept under 42)."""
     stage = stage_for(level, act, area_code)
     now_lines, gems_lines, passive_lines, next_lines = STAGES[stage]
-    now_lines = list(now_lines)
+    now_lines = filter_done_todos(list(now_lines))
     # 능묘(드레이븐 보스) 지역에 있으면 보스전 팁 추가
     if "능묘" in zone and stage in ("early", "mid"):
         now_lines.append("- 보스 드레이븐: 구르기로 장판 피하고 멀리서 유탄")

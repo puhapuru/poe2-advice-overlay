@@ -127,3 +127,23 @@ def test_pob_url_validation_and_extraction():
         "https://pob.co.kr/poe2/b/XyZ9"
     assert extract_pob_url("no link here") == ""
     assert extract_pob_url("") == ""
+
+
+def test_done_gem_todos_filtered_by_pob_skills():
+    from update_advice_local import filter_done_todos
+    todos = [
+        "- 동결의 징표 추가 (보스용)",
+        "- Explosive Grenade 보조 젬 교체: Magnified Area → Short Fuse I",
+        "- 전쟁 깃발 켜짐: Prolonged Duration I 추가",
+        "- 저항 우선: 생명력/원소 저항 붙은 장비로 교체",
+    ]
+    skills = {
+        "Explosive Grenade": {"Elemental Armament I", "Short Fuse I"},
+        "War Banner": set(),
+    }
+    out = filter_done_todos(todos, skills)
+    assert not any("보조 젬 교체" in l for l in out)      # swap proven done
+    assert any("동결의 징표" in l for l in out)            # still missing
+    assert any("Prolonged Duration" in l for l in out)    # still missing
+    assert any("저항 우선" in l for l in out)              # non-gem kept
+    assert filter_done_todos(todos, {}) == todos          # no snapshot: keep all
