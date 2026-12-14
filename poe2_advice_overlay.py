@@ -153,6 +153,13 @@ def button_names(mask):
     return [name for bit, name in sorted(BTN_NAMES.items()) if mask & bit]
 
 
+def pressed_inputs(buttons, lt, rt):
+    """Return currently pressed setup inputs; triggers are stored as names."""
+    triggers = [name for name, value in (("LT", lt), ("RT", rt))
+                if value >= TRIGGER_THRESHOLD]
+    return triggers + [bit for bit in BTN_NAMES if buttons & bit]
+
+
 def log(msg):
     try:
         if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 1024 * 1024:
@@ -305,6 +312,7 @@ class Overlay:
         self.last_buttons = 0
         self.last_lt = 0
         self.last_rt = 0
+        self.last_pressed = []
         self.visible = False
         self.last_hint = None
         self.refreshing = False
@@ -341,7 +349,7 @@ class Overlay:
         self.text.configure(state="disabled")
 
         if self.setup_mode:
-            self.render_setup(0)
+            self.render_setup([])
             self.root.deiconify()
             self.visible = True
         else:
@@ -391,16 +399,13 @@ class Overlay:
         except Exception:
             pass
 
-    def render_setup(self, buttons, lt=0, rt=0):
+    def render_setup(self, pressed):
         self.header.configure(text="PoE2 조언 — 토글 버튼 설정 중")
         if XINPUT is None:
             hint = "XInput DLL을 찾을 수 없습니다. 패드를 인식할 수 없습니다."
         else:
-            names = button_names(buttons)
-            if lt >= TRIGGER_THRESHOLD:
-                names.append("LT")
-            if rt >= TRIGGER_THRESHOLD:
-                names.append("RT")
+            names = [item if isinstance(item, str) else BTN_NAMES[item]
+                     for item in pressed]
             hint = "지금 눌린 입력: " + (" + ".join(names) if names else "(없음)")
         body = (
             "토글할 패드 버튼 2개를 동시에 눌러주세요.\n\n"
@@ -522,28 +527,21 @@ class Overlay:
     def _poll_step(self):
         buttons, lt, rt, ry = read_gamepad()
         if self.setup_mode:
-            self.render_setup(buttons, lt, rt)
-            trigger_changed = (
-                (lt >= TRIGGER_THRESHOLD) != (self.last_lt >= TRIGGER_THRESHOLD)
-                or (rt >= TRIGGER_THRESHOLD) != (self.last_rt >= TRIGGER_THRESHOLD)
-            )
-            if buttons != self.last_buttons or trigger_changed:
-                bits = [b for b in BTN_NAMES if buttons & b]
-                if lt >= TRIGGER_THRESHOLD:
-                    bits.append("LT")
-                if rt >= TRIGGER_THRESHOLD:
-                    bits.append("RT")
-                if len(bits) == 2:
-                    self.combo = bits
-                    try:
-                        save_combo(bits)
-                    except Exception as e:
-                        log("config 저장 실패: %r" % (e,))
+            pressed = pressed_inputs(buttons, lt, rt)
+            self.render_setup(pressed)
+            if pressed != self.last_pressed and len(pressed) == 2:
+                try:
+                    save_combo(pressed)
+                except Exception as e:
+                    log("config 저장 실패: %r" % (e,))
+                else:
+                    self.combo = pressed
                     self.setup_mode = False
                     # 설정할 때 누른 조합이 바로 토글로 먹지 않게,
                     # 입력을 뗄 때까지 토글을 잠금
                     self.combo_held = True
                     self.show_advice()
+            self.last_pressed = pressed
         else:
             if buttons != self.last_buttons:
                 log("buttons=%d [%s]" % (buttons, ", ".join(button_names(buttons)) or "none"))
