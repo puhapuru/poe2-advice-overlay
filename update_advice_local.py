@@ -243,8 +243,10 @@ def extract_state():
     lines = content.splitlines()
 
     lvl = None
+    name = load_character_name()
+    pattern = level_pattern(name)
     for line in reversed(lines):
-        m = re.search(r"님이 (\d+)레벨이 되었습니다", line)
+        m = pattern.search(line)
         if m:
             lvl = m.group(1)
             break
@@ -308,7 +310,7 @@ def stage_for(level, act, area_code=""):
         return "minion"
     # Interludes/endgame may not expose a numeric act. Use an explicit
     # campaign area prefix when available; otherwise retain generic advice.
-    match = re.match(r"^G(\\d+)_", area_code or "")
+    match = re.match(r"^G(\d+)_", area_code or "")
     if match:
         return "transition" if int(match.group(1)) <= 2 else "minion"
     return "unknown"
@@ -464,9 +466,9 @@ STAGES = {
 }
 
 
-def render_advice(level, zone, act, area_level, level_is_area):
+def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     """Build the advice text (list of lines, kept under 42)."""
-    stage = stage_for(level, act)
+    stage = stage_for(level, act, area_code)
     now_lines, gems_lines, passive_lines, next_lines = STAGES[stage]
     now_lines = list(now_lines)
     # 능묘(드레이븐 보스) 지역에 있으면 보스전 팁 추가
@@ -548,7 +550,7 @@ def main():
         print("update_advice_local: no usable level/zone; keeping previous advice.txt")
         return 0
 
-    lines = render_advice(eff_level, zone, act, area_level, level_is_area)
+    lines = render_advice(eff_level, zone, act, area_level, level_is_area, state.get("AREA_CODE", ""))
     if len(lines) > 42:
         lines = lines[:42]
     text = "\n".join(lines) + "\n"
