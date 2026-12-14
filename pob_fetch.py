@@ -311,10 +311,9 @@ def main():
         **snapshot_summary(build),
         "checklist": checklist,
     }
-    with open(SNAPSHOT_PATH, "w", encoding="utf-8") as f:
-        json.dump(snap, f, ensure_ascii=False, indent=2)
-    with open(CHECKLIST_PATH, "w", encoding="utf-8") as f:
-        json.dump({"late": checklist}, f, ensure_ascii=False, indent=2)
+    from atomic_write import write_json
+    write_json(SNAPSHOT_PATH, snap)
+    write_json(CHECKLIST_PATH, {"late": checklist})
     figs = build["figures"]
     print(
         f"pob_fetch: level={build['level']} life={figs.get('Life')} "
