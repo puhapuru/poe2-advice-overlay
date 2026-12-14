@@ -224,3 +224,12 @@ Path of Exile 2 카카오 클라이언트에서 헌트리스 **Minion Army Spiri
   스냅샷입니다. PoB KR에서 빌드를 다시 내보내고, 새 공유 링크를
   `python set_pob.py <새 링크>`로 저장하세요.
 - **한글 깨짐:** `advice.txt`와 번역표는 UTF-8로 저장해야 합니다.
+
+
+## v2 방향
+
+- 빌드 지원: universal — 모든 직업/빌드
+- 데이터 확보: mixed — 자동 수집 + 사용자 검증
+- LLM: optional — 기본 비활성화
+
+v2 개발은 `feature/v2-core`에서 진행한다. 기존 `main` 실행본은 보존한다. 초기 단계는 v1 동작 안정화, 테스트 기반, 원자적 파일 저장이며 이후 캐릭터 상태/PoB 정규화, 프로필 레지스트리, 범용 규칙 엔진, 데이터 Import, 선택형 LLM을 순서대로 추가한다.
