@@ -20,6 +20,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import re
 import tkinter as tk
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -199,8 +201,8 @@ def save_combo(bits):
         "combo_names": names,
         "note": "토글할 패드 입력 2개. LT/RT는 아날로그 트리거(150 이상이면 눌림). 다시 설정하려면 이 파일을 지우고 오버레이를 재시작하세요.",
     }
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    from atomic_write import write_json
+    write_json(CONFIG_PATH, data)
 
 
 def refresh_advice():
@@ -210,13 +212,16 @@ def refresh_advice():
         if not os.path.exists(UPDATER_PATH):
             return False
         # 같은 파이썬(pythonw)으로 실행 — 콘솔 창 없음. 최대 15초 대기.
-        subprocess.run(
+        res = subprocess.run(
             [sys.executable, UPDATER_PATH],
             cwd=BASE_DIR,
             timeout=15,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        if res.returncode != 0:
+            log("조언 갱신 실패: updater exit code=%d" % res.returncode)
+            return False
         # 성공 로그: 토글 갱신이 실제로 돌았는지 overlay.log에서 확인 가능
         try:
             head = load_advice().splitlines()[0] if os.path.exists(ADVICE_PATH) else "(없음)"
@@ -276,7 +281,7 @@ def apply_window_style(hwnd):
             ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
         ]
         user32.SetWindowPos.restype = ctypes.c_int
-        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0023)
+        user32.SetWindowPos(hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0023)
         return True
     except Exception as e:
         log("윈도우 스타일 설정 실패: %r" % (e,))
@@ -295,6 +300,7 @@ class Overlay:
         self.last_rt = 0
         self.visible = False
         self.last_hint = None
+        self.refreshing = False
 
         root.title("PoE2 조언")
         root.overrideredirect(True)
@@ -397,11 +403,38 @@ class Overlay:
             self.last_hint = body
             self.set_text(body)
 
+    def _start_refresh(self):
+        if self.refreshing:
+            return
+        self.refreshing = True
+
+        def worker():
+            ok = refresh_advice()
+            try:
+                self.root.after(0, lambda: self._finish_refresh(ok))
+            except Exception:
+                self.refreshing = False
+
+        threading.Thread(target=worker, name="advice-refresh", daemon=True).start()
+
+    def _finish_refresh(self, ok):
+        self.refreshing = False
+        if not self.visible:
+            return
+        if ok:
+            self.set_text(load_advice())
+            try:
+                self.text.yview_moveto(0)
+            except Exception:
+                pass
+        else:
+            log("갱신 실패 — 기존 조언 표시 유지")
+
     def show_advice(self):
         names = combo_display(self.combo)
         self.header.configure(text="PoE2 조언  (숨기기: %s · 스크롤: 우측 스틱)" % names)
         # 켜질 때마다 로그에서 최신 정보를 읽어 advice.txt를 갱신한 뒤 표시
-        refresh_advice()
+        self._start_refresh()
         self._new_text_widget()
         self.set_text(load_advice())
         # 켤 때마다 맨 위부터 보여주기
@@ -422,9 +455,11 @@ class Overlay:
         # update_idletasks만으로는 다시 그려지지 않았음 (22:27 스크린샷 확인).
         # 레이어드 창은 위치 이동 시 컴포지터가 표면을 다시 그리므로 1px 넛지로 강제 재그리기.
         try:
-            g = self.root.geometry()  # 예: "460x720+3380+20"
-            size, _, pos = g.partition("+")
-            px, py = pos.split("+")
+            g = self.root.geometry()
+            match = re.match(r"^(\\d+x\\d+)([+-]\\d+)([+-]\\d+)$", g)
+            if not match:
+                raise ValueError("unrecognized Tk geometry: %s" % g)
+            size, px, py = match.groups()
             x0, y0 = int(px), int(py)
             self.root.geometry("%s+%d+%d" % (size, x0 + 1, y0))
             self.root.update_idletasks()
