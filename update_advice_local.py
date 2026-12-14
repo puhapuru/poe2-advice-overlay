@@ -588,7 +588,7 @@ def guide_gap_lines(stage, skills=None):
 
 
 def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
-    """Build the advice text (list of lines, kept under 42)."""
+    """Build the advice text (list of lines, kept under 50)."""
     stage = stage_for(level, act, area_code)
     now_lines, gems_lines, passive_lines, next_lines = STAGES[stage]
     now_lines = filter_done_todos(list(now_lines))
@@ -649,6 +649,23 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
         lines.append("- Crowbell +2 / Una's Lute +2")
         lines.append("- King in the Mists +30 Spirit")
         lines.append("- Candlemass 생명력 +20 / Beira 냉기 저항 +10%")
+    if act == 2:
+        lines.append("")
+        lines.append("[Act 2 보상]")
+        lines.append("- Clan Relics: 부적 슬롯 +1 추천 (또는 부적 충전 획득 30%)")
+        lines.append("- 잃어버린 도시 황금 상자: 미가공 정신력 젬")
+    if act == 3:
+        lines.append("")
+        lines.append("[Act 3 보상]")
+        lines.append("- Venom Draught: 기절 역치 25% 증가")
+        lines.append("- Ignagduk: 정신력 +30 / 미가공 정신력 젬 10레벨")
+    if act is not None and act >= 4:
+        lines.append("")
+        lines.append("[Act 4 보상]")
+        lines.append("- Goddess of Justice: 플라스크 생명력 회복 30% 증가")
+        lines.append("- Karui Lesson: 방어구·회피·에너지 보호막 30% 증가")
+        lines.append("- Tattoo of Tasalio: 지능 +5 추천 (미니언 젬 요구)")
+        lines.append("- Tattoo of Tawhoa 민첩 +5 / Ngamahu 힘 +5")
     if stage in ("late", "transition"):
         lines.append("")
         lines.append("[20레벨 미니언 전환]")
@@ -677,8 +694,8 @@ def main():
         return 0
 
     lines = render_advice(eff_level, zone, act, area_level, level_is_area, area_code)
-    if len(lines) > 42:
-        lines = lines[:42]
+    if len(lines) > 50:
+        lines = lines[:50]
     text = "\n".join(lines) + "\n"
     text = apply_translations(text, load_translations())
 
