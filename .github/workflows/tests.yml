@@ -1,0 +1,17 @@
+name: Python tests
+
+on:
+  push:
+    branches: ["main", "feature/v2-core", "fix/p0-p2-stability"]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q
