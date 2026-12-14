@@ -22,6 +22,7 @@ import ctypes
 import json
 import os
 import queue
+import time
 import subprocess
 import sys
 import threading
@@ -340,6 +341,7 @@ class Overlay:
         self.refreshing = False
         self.refresh_thread = None
         self.ui_queue = queue.Queue()
+        self.last_pob_refresh = 0.0
         self.tray_icon = None
         self.pob_dialog = None
         self.pob_status = None
@@ -722,11 +724,36 @@ class Overlay:
         dlg.protocol("WM_DELETE_WINDOW", on_close)
         entry.focus_set()
 
+    def _periodic_pob_refresh(self):
+        """Re-fetch the saved PoB link every 5 minutes in the background.
+
+        The link itself is fixed; pob_fetch.py enforces its own cache
+        TTL, so this only spawns a cheap check. Advice still refreshes
+        on toggle; the snapshot behind it stays current.
+        """
+        now = time.monotonic()
+        if now - self.last_pob_refresh < 300:
+            return
+        self.last_pob_refresh = now
+        try:
+            kwargs = {"cwd": BASE_DIR,
+                      "stdout": subprocess.DEVNULL,
+                      "stderr": subprocess.DEVNULL}
+            if os.name == "nt":
+                kwargs["creationflags"] = (
+                    subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
+                )
+            subprocess.Popen([sys.executable, POB_FETCH_PATH], **kwargs)
+            log("PoB 주기 조회 시작")
+        except Exception as e:
+            log("PoB 주기 조회 실패: %r" % (e,))
+
     def poll(self):
         # 콜백에서 예외가 나면 tkinter가 조용히 삼키고 창만 예전 내용으로 남길 수 있어
         # 원인을 overlay.log에 남기기 위해 여기서 잡음
         try:
             self._drain_ui_queue()
+            self._periodic_pob_refresh()
             self._poll_step()
         except Exception as e:
             log("poll 오류: %r" % (e,))

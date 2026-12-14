@@ -491,7 +491,13 @@ def load_pob_skills():
         for s in snap.get("skills", []):
             name = s.get("name_en")
             if name:
+                # PoB uses singular names (Skeletal Sniper) while the
+                # guide table uses plurals; store both forms.
                 skills[name] = set(s.get("supports_en") or [])
+                if name.endswith("s"):
+                    skills.setdefault(name[:-1], skills[name])
+                else:
+                    skills.setdefault(name + "s", skills[name])
         return skills
     except Exception:
         return {}
@@ -516,6 +522,8 @@ def filter_done_todos(now_lines, skills=None):
             return "Short Fuse I" in skills.get("Explosive Grenade", set())
         if "Prolonged Duration I 추가" in line:
             return "Prolonged Duration I" in skills.get("War Banner", set())
+        if "Wild Protector 승급" in line:
+            return "Wild Protector" in skills
         if "Gas Grenade + War Banner 추가" in line:
             return "Gas Grenade" in skills and "War Banner" in skills
         return False
