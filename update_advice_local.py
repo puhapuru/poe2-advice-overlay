@@ -361,7 +361,7 @@ STAGES = {
         [
             "- [일반] Explosive Grenade Lv20: Elemental Armament (보조젬 Lv1) + Magnified Area (보조젬 Lv1)",
             "- [일반] Flash Grenade Lv20: Lightning Attunement (보조젬 Lv1) + Elemental Armament (보조젬 Lv1)",
-            "- [일반] Crossbow Shot Lv19까지만⚠20레벨업금지: Multishot I (보조젬 Lv1)",
+            "- [일반] Crossbow Shot Lv19까지만: Multishot I (보조젬 Lv1)",
             "- [일반] Permafrost Bolts Lv20: 보조 젬 없음 (그대로 사용)",
         ],
         [
@@ -383,8 +383,8 @@ STAGES = {
             "- [일반] Explosive Grenade Lv20: Elemental Armament (보조젬 Lv1) + Magnified Area (보조젬 Lv1)",
             "- [일반] Flash Grenade Lv20: Lightning Attunement (보조젬 Lv1) + Elemental Armament (보조젬 Lv1)",
             "- [일반] Gas Grenade Lv20: Corrosion (보조젬 Lv1) + Armour Explosion (보조젬 Lv1)",
-            "- [정신력] War Banner Lv19까지만⚠20레벨업금지: Prolonged Duration I (보조젬 Lv1)",
-            "- [일반] Crossbow Shot Lv19까지만⚠20레벨업금지: Multishot I (보조젬 Lv1) + Lightning Attunement (보조젬 Lv1)",
+            "- [정신력] War Banner Lv19까지만: Prolonged Duration I (보조젬 Lv1)",
+            "- [일반] Crossbow Shot Lv19까지만: Multishot I (보조젬 Lv1) + Lightning Attunement (보조젬 Lv1)",
         ],
         [
             "- 패시브: Heavy Ammunition → Clean Shot",
@@ -406,7 +406,7 @@ STAGES = {
             "- [일반] Explosive Grenade Lv20: Elemental Armament (보조젬 Lv1) + Short Fuse I (보조젬 Lv1)",
             "- [일반] Flash Grenade Lv20: Lightning Attunement (보조젬 Lv1) + Elemental Armament (보조젬 Lv1)",
             "- [일반] Gas Grenade Lv20: Corrosion (보조젬 Lv1) + Armour Explosion (보조젬 Lv1)",
-            "- [정신력] War Banner Lv19까지만⚠20레벨업금지: Prolonged Duration I (보조젬 Lv1)",
+            "- [정신력] War Banner Lv19까지만: Prolonged Duration I (보조젬 Lv1)",
         ],
         [
             "- 패시브: 작은 노드로 채우기",
@@ -425,10 +425,10 @@ STAGES = {
         ],
         [
             "- [정신력] Wild Protector Lv20: Minion Splash I (보조젬 Lv1) + Lightning Attunement (보조젬 Lv1)",
-            "- [정신력·아이템] Skeletal Warriors Lv19까지만⚠20레벨업금지: Last Gasp (보조젬 Lv1)",
+            "- [정신력·아이템] Skeletal Warriors Lv19까지만: Last Gasp (보조젬 Lv1)",
             "- [정신력] Skeletal Snipers Lv20: Last Gasp (보조젬 Lv1)",
             "- [일반] Pain Offering Lv20: Meat Shield I (보조젬 Lv1) + Danse Macabre (보조젬 Lv2)",
-            "- [정신력] Ravenous Swarm Lv19까지만⚠20레벨업금지: Corrosion (보조젬 Lv1) + Brutality II (보조젬 Lv2)",
+            "- [정신력] Ravenous Swarm Lv19까지만: Corrosion (보조젬 Lv1) + Brutality II (보조젬 Lv2)",
             "- [일반] Freezing Mark Lv20: Mark for Death I (보조젬 Lv1)",
         ],
         [
@@ -451,10 +451,10 @@ STAGES = {
         ],
         [
             "- [정신력] Wild Protector Lv20: Minion Splash I (보조젬 Lv1) + Lightning Attunement (보조젬 Lv1)",
-            "- [정신력·아이템] Skeletal Warriors Lv19까지만⚠20레벨업금지: Last Gasp (보조젬 Lv1)",
+            "- [정신력·아이템] Skeletal Warriors Lv19까지만: Last Gasp (보조젬 Lv1)",
             "- [정신력] Skeletal Snipers Lv20: Last Gasp (보조젬 Lv1)",
             "- [일반] Pain Offering Lv20: Meat Shield I (보조젬 Lv1) + Danse Macabre (보조젬 Lv2)",
-            "- [정신력] Ravenous Swarm Lv19까지만⚠20레벨업금지: Corrosion (보조젬 Lv1) + Brutality II (보조젬 Lv2)",
+            "- [정신력] Ravenous Swarm Lv19까지만: Corrosion (보조젬 Lv1) + Brutality II (보조젬 Lv2)",
         ],
         [
             "- 미니언 노터블: Bond of the Cat → Bond of the Wolf → Bond of the Ape",
