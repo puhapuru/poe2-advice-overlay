@@ -433,6 +433,7 @@ STAGES = {
         [
             "- 미니언 노터블: Bond of the Cat → Bond of the Wolf → Bond of the Ape",
             "- Trusted Kinship 키스톤 필수",
+            "- 속성 노드: 지능 선택 (미니언 젬 요구). 힘은 전쟁 깃발 13만",
         ],
         [
             "- ExileCompass 빌드를 Campaign Minions로 교체 (파일명 Lv22, 20레벨부터)",
@@ -456,6 +457,7 @@ STAGES = {
         [
             "- 미니언 노터블: Bond of the Cat → Bond of the Wolf → Bond of the Ape",
             "- Trusted Kinship 키스톤 필수",
+            "- 속성 노드: 지능 선택 (미니언 젬 요구). 힘은 전쟁 깃발 13만",
         ],
         [
             "- 장비: Rattling Sceptre / Enfolding Dawn (+100 Spirit)",
