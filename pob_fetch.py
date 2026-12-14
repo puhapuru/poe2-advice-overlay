@@ -14,7 +14,7 @@ writes two local files:
 The updater (update_advice_local.py) never fetches the network itself:
 on every toggle it spawns this script in the background (pythonw,
 detached) and keeps showing the cached checklist. A fetch runs at most
-once per 30 minutes unless --force is given.
+once per 5 minutes unless --force is given.
 
 Important: a PoB share link is a snapshot of the last PoB export, not a
 live view of the game. Gems/gear changed in-game only show up after the
@@ -37,7 +37,7 @@ SNAPSHOT_PATH = os.path.join(BASE_DIR, "pob_snapshot.json")
 CHECKLIST_PATH = os.path.join(BASE_DIR, "personal_checklist.json")
 
 KST = timezone(timedelta(hours=9))
-CACHE_TTL_MIN = 30
+CACHE_TTL_MIN = 5
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2-advice-overlay/1.0"}
 
 POB_RE = re.compile(r"^https://pob\.co\.kr/poe2/b/[A-Za-z0-9_-]+/?$")
@@ -302,7 +302,7 @@ def _main():
         print("pob_fetch: no pob_config.json (run set_pob.py first)", file=sys.stderr)
         return 2
     if not force and snapshot_is_fresh():
-        print("pob_fetch: cache fresh (<30min), skipping")
+        print("pob_fetch: cache fresh (<5min), skipping")
         return 0
     try:
         build = fetch_build(url)

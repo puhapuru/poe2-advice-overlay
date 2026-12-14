@@ -16,7 +16,7 @@ Toggle-time automation (all local, deterministic):
   1. PoB background refresh — the updater never fetches the network
      itself. On every toggle it spawns pob_fetch.py in the background
      (pythonw, detached, non-blocking) when the cached PoB snapshot is
-     older than 30 minutes. pob_fetch.py reads the user's PoB KR share
+     older than 5 minutes. pob_fetch.py reads the user's PoB KR share
      link from pob_config.json (local only, set separately with
      set_pob.py), downloads that share page, and rewrites
      pob_snapshot.json + personal_checklist.json by fixed rules.
@@ -65,7 +65,7 @@ LOG_PATH = os.environ.get(
 )
 
 KST = timezone(timedelta(hours=9))
-POB_CACHE_TTL_MIN = 30
+POB_CACHE_TTL_MIN = 5
 
 
 def refresh_pob_background():
