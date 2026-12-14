@@ -147,3 +147,11 @@ def test_done_gem_todos_filtered_by_pob_skills():
     assert any("Prolonged Duration" in l for l in out)    # still missing
     assert any("저항 우선" in l for l in out)              # non-gem kept
     assert filter_done_todos(todos, {}) == todos          # no snapshot: keep all
+
+
+def test_minion_transition_starts_at_20():
+    from update_advice_local import stage_for
+    assert stage_for(19, 2) == "late"
+    assert stage_for(20, 2) == "transition"
+    assert stage_for(21, 2) == "transition"
+    assert stage_for(20, 3) == "minion"

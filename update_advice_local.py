@@ -128,10 +128,14 @@ def load_personal_checklist(stage):
     try:
         with open(PERSONAL_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
+        # Gear/resist checks stay relevant through the minion
+        # transition, so the checklist shows in late/transition/minion.
+        if stage not in ("late", "transition", "minion"):
+            return []
         if isinstance(data, list):
-            return list(data) if stage == "late" else []
+            return list(data)
         if isinstance(data, dict):
-            lines = data.get(stage, [])
+            lines = data.get(stage) or data.get("late", [])
             return list(lines) if isinstance(lines, list) else []
     except Exception:
         pass
@@ -294,7 +298,13 @@ def to_int(s):
 
 
 def stage_for(level, act, area_code=""):
-    """Map level/act to a stage; avoid guessing minion when act parsing fails."""
+    """Map level/act to a stage; avoid guessing minion when act parsing fails.
+
+    Minion transition starts at level 20: the Maxroll planner's
+    Campaign Minions profile and the Crossbow Respec passive variant
+    both have minLevel 20 (checked 2026-12-14). The .build profile
+    name still says Lv22, but the content starts at 20.
+    """
     if level is None:
         return "unknown"
     if level <= 1:
@@ -303,7 +313,7 @@ def stage_for(level, act, area_code=""):
         return "early"
     if level <= 12:
         return "mid"
-    if level <= 21:
+    if level <= 19:
         return "late"
     if act in (1, 2):
         return "transition"
@@ -404,7 +414,7 @@ STAGES = {
         ],
         [
             "- 다음: Trial of the Sekhemas 클리어 → 첫 승급",
-            "- 22레벨 전환 준비: 골드 ~5,000 모으기",
+            "- 20레벨 미니언 전환 준비: 골드 ~5,000 모으기",
         ],
     ),
     "transition": (
@@ -425,7 +435,7 @@ STAGES = {
             "- Trusted Kinship 키스톤 필수",
         ],
         [
-            "- ExileCompass 빌드를 Campaign Minions Lv22로 교체",
+            "- ExileCompass 빌드를 Campaign Minions로 교체 (파일명 Lv22, 20레벨부터)",
             "- 장비: Rattling Sceptre / Enfolding Dawn (+100 Spirit)",
             "- 다음: 2장 보상 (Keth +2, Deshar +2)",
         ],
@@ -558,7 +568,7 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     lines.append("[아껴둘 것]")
     lines.append("- 미가공 보조 젬: 미니언용으로 보관")
     if stage in ("early", "mid", "late"):
-        lines.append("- 골드 ~5,000: 22레벨 리스펙용")
+        lines.append("- 골드 ~5,000: 20레벨 리스펙용")
     else:
         lines.append("- 골드: 리스펙/장비 업그레이드용으로 모으기")
     if act == 1:
@@ -569,10 +579,10 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
         lines.append("- Candlemass 생명력 +20 / Beira 냉기 저항 +10%")
     if stage in ("late", "transition"):
         lines.append("")
-        lines.append("[22레벨 전환]")
+        lines.append("[20레벨 미니언 전환]")
         lines.append("- Trial of the Sekhemas → Wild Protector 승급")
         lines.append("- 패시브 리스펙 → 미니언 전환")
-        lines.append("- ExileCompass 빌드를 Campaign Minions Lv22로 교체")
+        lines.append("- ExileCompass 빌드를 Campaign Minions로 교체 (파일명 Lv22, 20레벨부터)")
     return lines
 
 
