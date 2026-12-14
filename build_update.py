@@ -125,6 +125,33 @@ def filter_target_name(strictness):
     return strictness.split("-", 1)[-1] if "-" in strictness else strictness
 
 
+def filter_zip_member_matches(path, strictness, style=""):
+    """Match the exact NeverSink release member, allowing whitespace before .filter."""
+    filename = path.rsplit("/", 1)[-1]
+    expected = f"NeverSink's filter 2 - {strictness}"
+    if style:
+        if f"(style) {style.lower()}/" not in path.lower():
+            return False
+        expected += f" ({style.lower()})"
+    elif "(style)" in path.lower():
+        return False
+    return re.fullmatch(re.escape(expected) + r"\s*\.filter", filename,
+                        re.IGNORECASE) is not None
+
+
+def is_same_filter(filename, strictness, style=""):
+    """Match only the installed file for this exact strictness and style."""
+    short = filter_target_name(strictness)
+    stable_name = f"NeverSink-PoE2-{short}.filter"
+    if filename.casefold() == stable_name.casefold():
+        return True
+    expected = f"NeverSink's filter 2 - {strictness}"
+    if style:
+        expected += f" ({style.lower()})"
+    return re.fullmatch(re.escape(expected) + r"\s*\.filter", filename,
+                        re.IGNORECASE) is not None
+
+
 def check_filter(config, status):
     """Return (installed_tag, updated, error). Installs when newer."""
     strictness = config.get("filter_strictness", "2-SEMI-STRICT")
@@ -142,12 +169,11 @@ def check_filter(config, status):
         data = http_get_bytes(zip_url)
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             names_in_zip = zf.namelist()
-            if style:
-                want = f"(STYLE) {style}/NeverSink's filter 2 - {strictness} ({style.lower()}).filter"
-                names = [n for n in names_in_zip if n.endswith(want)]
-            else:
-                want = f"NeverSink's filter 2 - {strictness}.filter"
-                names = [n for n in names_in_zip if n.count("/") == 1 and n.endswith(want)]
+            names = [n for n in names_in_zip
+                     if filter_zip_member_matches(n, strictness, style)]
+            want = f"NeverSink's filter 2 - {strictness}" + (
+                f" ({style.lower()})" if style else ""
+            ) + ".filter"
             if not names:
                 return status.get("filter_installed_tag"), False, f"filter file not in release: {want}"
             new_bytes = zf.read(names[0])
@@ -155,7 +181,7 @@ def check_filter(config, status):
         os.makedirs(docs, exist_ok=True)
         short = filter_target_name(strictness)
         existing = [n for n in os.listdir(docs)
-                    if n.startswith("NeverSink") and short in n and n.endswith(".filter")]
+                    if is_same_filter(n, strictness, style)]
         target = (os.path.join(docs, sorted(existing)[0]) if existing
                   else os.path.join(docs, f"NeverSink-PoE2-{short}.filter"))
         old_bytes = None
