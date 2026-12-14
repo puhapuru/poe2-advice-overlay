@@ -113,3 +113,17 @@ def test_unknown_stage_avoids_act1_guide():
     unknown_text = json.dumps(STAGES["unknown"], ensure_ascii=False)
     assert "Act 1" not in unknown_text
     assert "초반" not in unknown_text
+
+
+def test_pob_url_validation_and_extraction():
+    from poe2_advice_overlay import extract_pob_url, pob_url_ok
+    assert pob_url_ok("https://pob.co.kr/poe2/b/AbC123_-x")
+    assert pob_url_ok("https://pob.co.kr/poe2/b/AbC123/")
+    assert not pob_url_ok("https://pob.co.kr/poe2/b/")
+    assert not pob_url_ok("http://pob.co.kr/poe2/b/AbC123")
+    assert not pob_url_ok("https://example.com/poe2/b/AbC123")
+    assert not pob_url_ok("")
+    assert extract_pob_url("링크: https://pob.co.kr/poe2/b/XyZ9 입니다") == \
+        "https://pob.co.kr/poe2/b/XyZ9"
+    assert extract_pob_url("no link here") == ""
+    assert extract_pob_url("") == ""

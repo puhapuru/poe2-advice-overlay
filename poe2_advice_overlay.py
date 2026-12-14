@@ -13,11 +13,15 @@ PoE2 조언 오버레이 (카카오 버전 / Xbox 패드 토글)
 - 토글 조합: 게임에서 안 쓰는 패드 버튼 2개. 첫 실행 시 설정 모드에서
   2개를 동시에 누르면 overlay_config.json에 저장됨.
 - 게임에는 아무 입력도 보내지 않음. 패드 상태를 읽기만 함 (XInput).
+- 작업 표시줄 트레이 아이콘(선택 사항, pystray 필요): 조언 토글,
+  PoB 링크 붙여넣기 설정, 종료. pystray가 없으면 트레이만 빠지고
+  오버레이는 그대로 동작함.
 """
 import atexit
 import ctypes
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -30,6 +34,24 @@ ADVICE_PATH = os.path.join(BASE_DIR, "advice.txt")
 PID_PATH = os.path.join(BASE_DIR, "overlay.pid")
 LOG_PATH = os.path.join(BASE_DIR, "overlay.log")
 UPDATER_PATH = os.path.join(BASE_DIR, "update_advice_local.py")
+POB_CONFIG_PATH = os.path.join(BASE_DIR, "pob_config.json")
+POB_FETCH_PATH = os.path.join(BASE_DIR, "pob_fetch.py")
+
+POB_URL_RE = re.compile(r"^https://pob\.co\.kr/poe2/b/[A-Za-z0-9_-]+/?$")
+POB_URL_SEARCH_RE = re.compile(r"https://pob\.co\.kr/poe2/b/[A-Za-z0-9_-]+/?")
+
+
+def pob_url_ok(url):
+    """True only for a PoB KR share link (same rule as set_pob.py)."""
+    return bool(url) and POB_URL_RE.match(url.strip()) is not None
+
+
+def extract_pob_url(text):
+    """Find a PoB KR share link inside pasted/clipboard text, or ''."""
+    if not text:
+        return ""
+    m = POB_URL_SEARCH_RE.search(text)
+    return m.group(0) if m else ""
 
 # ---------------------------------------------------------------- XInput
 # XInput.h의 버튼 비트 (Xbox 컨트롤러 표준). 트리거는 아날로그라 제외.
@@ -317,6 +339,10 @@ class Overlay:
         self.last_hint = None
         self.refreshing = False
         self.refresh_thread = None
+        self.ui_queue = queue.Queue()
+        self.tray_icon = None
+        self.pob_dialog = None
+        self.pob_status = None
 
         root.title("PoE2 조언")
         root.overrideredirect(True)
@@ -364,6 +390,7 @@ class Overlay:
 
         root.after(100, self._apply_style)
         root.after(50, self.poll)
+        self.start_tray()
 
     def _apply_style(self):
         try:
@@ -515,10 +542,191 @@ class Overlay:
         else:
             self.show_advice()
 
+    # ------------------------------------------------------------ 트레이/PoB
+    def _drain_ui_queue(self):
+        """Tray/dialog callbacks run on other threads; they only enqueue
+        actions here so every Tk call stays on the Tk event loop."""
+        while True:
+            try:
+                action = self.ui_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                if action == "toggle":
+                    self.toggle()
+                elif action == "pob_dialog":
+                    self.open_pob_dialog()
+                elif action == "quit":
+                    self.quit_overlay()
+                elif isinstance(action, tuple) and action[0] == "pob_fetch_done":
+                    ok = action[1]
+                    log("PoB 링크 저장 후 조회 %s" % ("완료" if ok else "실패"))
+                    if self.pob_status is not None:
+                        try:
+                            self.pob_status.configure(
+                                text="조회 완료 — 조언을 갱신했어요." if ok
+                                else "조회 실패 — 링크를 확인하세요."
+                            )
+                        except Exception:
+                            pass
+                    if ok and self.visible:
+                        self._start_refresh()
+            except Exception as e:
+                log("UI 큐 처리 오류: %r" % (e,))
+
+    def start_tray(self):
+        """Taskbar tray icon (optional pystray). Without pystray the
+        overlay still runs; only the tray icon/menu are missing."""
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except Exception as e:
+            log("트레이 아이콘 없음 (pystray 미설치): %r" % (e,))
+            return
+        try:
+            img = Image.new("RGB", (64, 64), "#1a1a1a")
+            draw = ImageDraw.Draw(img)
+            draw.rectangle([4, 4, 60, 60], outline="#ffd54a", width=4)
+            draw.text((24, 18), "P", fill="#ffd54a")
+            menu = pystray.Menu(
+                pystray.MenuItem("조언 보기/숨기기",
+                                 lambda icon, item: self.ui_queue.put("toggle")),
+                pystray.MenuItem("PoB 링크 설정...",
+                                 lambda icon, item: self.ui_queue.put("pob_dialog")),
+                pystray.MenuItem("종료",
+                                 lambda icon, item: self.ui_queue.put("quit")),
+            )
+            self.tray_icon = pystray.Icon(
+                "poe2-advice-overlay", img, "PoE2 조언 오버레이", menu
+            )
+            self.tray_icon.run_detached()
+            log("트레이 아이콘 시작")
+        except Exception as e:
+            log("트레이 아이콘 시작 실패: %r" % (e,))
+            self.tray_icon = None
+
+    def quit_overlay(self):
+        log("트레이 메뉴로 종료")
+        try:
+            if self.tray_icon is not None:
+                self.tray_icon.stop()
+        except Exception:
+            pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def open_pob_dialog(self):
+        """Small dialog to paste a PoB KR share link without a terminal."""
+        if self.pob_dialog is not None:
+            try:
+                self.pob_dialog.lift()
+                self.pob_dialog.focus_force()
+                return
+            except Exception:
+                self.pob_dialog = None
+        dlg = tk.Toplevel(self.root)
+        self.pob_dialog = dlg
+        dlg.title("PoB 링크 설정")
+        dlg.configure(bg="#1a1a1a")
+        dlg.attributes("-topmost", True)
+        dlg.geometry("520x170")
+        tk.Label(
+            dlg, text="PoB KR 공유 링크를 붙여넣으세요 (https://pob.co.kr/poe2/b/...)",
+            font=("맑은 고딕", 10), bg="#1a1a1a", fg="#e8e8e8", anchor="w",
+            padx=12, pady=8,
+        ).pack(fill="x")
+        entry = tk.Entry(dlg, font=("맑은 고딕", 10), width=64)
+        entry.pack(fill="x", padx=12)
+        # Prefill: clipboard link first, else the currently saved link.
+        prefill = ""
+        try:
+            prefill = extract_pob_url(self.root.clipboard_get())
+        except Exception:
+            pass
+        if not prefill:
+            try:
+                with open(POB_CONFIG_PATH, "r", encoding="utf-8") as f:
+                    prefill = json.load(f).get("pob_url", "")
+            except Exception:
+                prefill = ""
+        if prefill:
+            entry.insert(0, prefill)
+            entry.select_range(0, "end")
+        status = tk.Label(
+            dlg, text="", font=("맑은 고딕", 9), bg="#1a1a1a",
+            fg="#ffd54a", anchor="w", padx=12, pady=4,
+        )
+        status.pack(fill="x")
+        self.pob_status = status
+
+        def on_close():
+            self.pob_dialog = None
+            self.pob_status = None
+            dlg.destroy()
+
+        def on_clipboard():
+            try:
+                url = extract_pob_url(self.root.clipboard_get())
+            except Exception:
+                url = ""
+            if url:
+                entry.delete(0, "end")
+                entry.insert(0, url)
+                status.configure(text="클립보드에서 링크를 가져왔어요.")
+            else:
+                status.configure(text="클립보드에 PoB 링크가 없어요.")
+
+        def on_save():
+            url = entry.get().strip()
+            if not pob_url_ok(url):
+                status.configure(text="PoB KR 공유 링크 형식이 아니에요.")
+                return
+            try:
+                from datetime import datetime, timedelta, timezone
+                from atomic_write import write_json
+                now = datetime.now(timezone(timedelta(hours=9)))
+                write_json(POB_CONFIG_PATH, {
+                    "pob_url": url,
+                    "updated_at_kst": now.strftime("%Y-%m-%d %H:%M:%S"),
+                })
+            except Exception as e:
+                status.configure(text="저장 실패: %r" % (e,))
+                return
+            status.configure(text="저장됨 — 백그라운드에서 조회 중...")
+            log("PoB 링크 저장 (트레이 메뉴)")
+
+            def worker():
+                ok = False
+                try:
+                    res = subprocess.run(
+                        [sys.executable, POB_FETCH_PATH, "--force"],
+                        cwd=BASE_DIR, timeout=60,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    ok = res.returncode == 0
+                except Exception:
+                    ok = False
+                self.ui_queue.put(("pob_fetch_done", ok))
+
+            threading.Thread(target=worker, name="pob-fetch",
+                             daemon=True).start()
+
+        btns = tk.Frame(dlg, bg="#1a1a1a")
+        btns.pack(fill="x", padx=12, pady=6)
+        tk.Button(btns, text="클립보드에서 가져오기",
+                  command=on_clipboard).pack(side="left", padx=4)
+        tk.Button(btns, text="저장", command=on_save).pack(side="left", padx=4)
+        tk.Button(btns, text="닫기", command=on_close).pack(side="left", padx=4)
+        dlg.protocol("WM_DELETE_WINDOW", on_close)
+        entry.focus_set()
+
     def poll(self):
         # 콜백에서 예외가 나면 tkinter가 조용히 삼키고 창만 예전 내용으로 남길 수 있어
         # 원인을 overlay.log에 남기기 위해 여기서 잡음
         try:
+            self._drain_ui_queue()
             self._poll_step()
         except Exception as e:
             log("poll 오류: %r" % (e,))
