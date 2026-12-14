@@ -359,10 +359,10 @@ STAGES = {
             "- 생명력/원소 저항 장비 우선, 물약은 잡몹으로 충전",
         ],
         [
-            "- Explosive Grenade: Elemental Armament + Magnified Area",
-            "- Flash Grenade: Lightning Attunement + Elemental Armament",
-            "- Crossbow Shot: Multishot I",
-            "- Permafrost Bolts: 보조 젬 없음 (그대로 사용)",
+            "- Explosive Grenade Lv20: Elemental Armament Lv1⚠레벨업금지 + Magnified Area Lv20",
+            "- Flash Grenade Lv20: Lightning Attunement Lv20 + Elemental Armament Lv1⚠레벨업금지",
+            "- Crossbow Shot Lv19까지만: Multishot I Lv20",
+            "- Permafrost Bolts Lv20: 보조 젬 없음 (그대로 사용)",
         ],
         [
             "- 패시브: Primal Instincts → Blur → Careful Aim",
@@ -380,11 +380,11 @@ STAGES = {
             "- 석궁: 물리+번개 고정 피해 / 부츠 이동 속도",
         ],
         [
-            "- Explosive Grenade: Elemental Armament + Magnified Area",
-            "- Flash Grenade: Lightning Attunement + Elemental Armament",
-            "- Gas Grenade: Corrosion + Armour Explosion",
-            "- War Banner: Prolonged Duration I",
-            "- Crossbow Shot: Multishot I + Lightning Attunement",
+            "- Explosive Grenade Lv20: Elemental Armament Lv1⚠레벨업금지 + Magnified Area Lv20",
+            "- Flash Grenade Lv20: Lightning Attunement Lv20 + Elemental Armament Lv1⚠레벨업금지",
+            "- Gas Grenade Lv20: Corrosion Lv1⚠레벨업금지 + Armour Explosion Lv1⚠레벨업금지",
+            "- War Banner Lv19까지만: Prolonged Duration I Lv20",
+            "- Crossbow Shot Lv19까지만: Multishot I Lv20 + Lightning Attunement Lv20",
         ],
         [
             "- 패시브: Heavy Ammunition → Clean Shot",
@@ -403,10 +403,10 @@ STAGES = {
             "- 저항 우선: 생명력/원소 저항 붙은 장비로 교체",
         ],
         [
-            "- Explosive Grenade: Elemental Armament + Short Fuse I",
-            "- Flash Grenade: Lightning Attunement + Elemental Armament",
-            "- Gas Grenade: Corrosion + Armour Explosion",
-            "- War Banner: Prolonged Duration I",
+            "- Explosive Grenade Lv20: Elemental Armament Lv1⚠레벨업금지 + Short Fuse I Lv1⚠레벨업금지",
+            "- Flash Grenade Lv20: Lightning Attunement Lv20 + Elemental Armament Lv1⚠레벨업금지",
+            "- Gas Grenade Lv20: Corrosion Lv1⚠레벨업금지 + Armour Explosion Lv1⚠레벨업금지",
+            "- War Banner Lv19까지만: Prolonged Duration I Lv20",
         ],
         [
             "- 패시브: 작은 노드로 채우기",
@@ -424,11 +424,11 @@ STAGES = {
             "- 스킬: Skeletal Warriors, Skeletal Snipers, Pain Offering",
         ],
         [
-            "- Wild Protector: Minion Splash I + Lightning Attunement",
-            "- Skeletal Warriors, Skeletal Snipers: Last Gasp",
-            "- Pain Offering: Meat Shield I + Danse Macabre",
-            "- Ravenous Swarm: Corrosion + Brutality II",
-            "- Freezing Mark: Mark for Death I",
+            "- Wild Protector Lv20: Minion Splash I Lv1⚠레벨업금지 + Lightning Attunement Lv20",
+            "- Skeletal Warriors Lv19까지만, Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
+            "- Pain Offering Lv20: Meat Shield I Lv20 + Danse Macabre Lv1⚠레벨업금지",
+            "- Ravenous Swarm Lv19까지만: Corrosion Lv1⚠레벨업금지 + Brutality II Lv20",
+            "- Freezing Mark Lv20: Mark for Death I Lv1⚠레벨업금지",
         ],
         [
             "- 미니언 노터블: Bond of the Cat → Bond of the Wolf → Bond of the Ape",
@@ -449,10 +449,10 @@ STAGES = {
             "- 본인 스킬: Freezing Mark, Sniper's Mark 지원",
         ],
         [
-            "- Wild Protector: Minion Splash I + Lightning Attunement",
-            "- Skeletal Warriors, Skeletal Snipers: Last Gasp",
-            "- Pain Offering: Meat Shield I + Danse Macabre",
-            "- Ravenous Swarm: Corrosion + Brutality II",
+            "- Wild Protector Lv20: Minion Splash I Lv1⚠레벨업금지 + Lightning Attunement Lv20",
+            "- Skeletal Warriors Lv19까지만, Skeletal Snipers Lv20: Last Gasp Lv1⚠레벨업금지",
+            "- Pain Offering Lv20: Meat Shield I Lv20 + Danse Macabre Lv1⚠레벨업금지",
+            "- Ravenous Swarm Lv19까지만: Corrosion Lv1⚠레벨업금지 + Brutality II Lv20",
         ],
         [
             "- 미니언 노터블: Bond of the Cat → Bond of the Wolf → Bond of the Ape",
@@ -554,7 +554,7 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     lines.append("[지금 할 일]")
     lines.extend(now_lines)
     lines.append("")
-    lines.append("[보조 젬]")
+    lines.append("[보조 젬 — 레벨은 최종 목표, ⚠레벨업금지는 Lv1 유지]")
     lines.extend(gems_lines)
     personal = load_personal_checklist(stage)
     if personal:
