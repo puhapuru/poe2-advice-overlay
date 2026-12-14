@@ -452,15 +452,15 @@ STAGES = {
     ),
     "unknown": (
         [
-            "- 폭발 유탄 주력",
-            "- 석궁: 물리+번개 고정 피해 높은 것",
+            "- 현재 캐릭터 레벨/지역 자동 판별에 실패했습니다",
+            "- set_character.py로 캐릭터/계정 설정을 확인하세요",
         ],
         [
-            "- Explosive Grenade: Elemental Armament + Magnified Area",
-            "- Flash Grenade: Lightning Attunement + Elemental Armament",
+            "- 자동 판별 전까지 빌드 전용 스킬 추천을 생략합니다",
+            "- set_pob.py로 PoB 빌드 링크 설정을 확인하세요",
         ],
-        ["- 패시브: Primal Instincts → Blur → Careful Aim"],
-        ["- 다음: 1장 보상 챙기기 (Crowbell +2, Una's Lute +2)"],
+        ["- 패시브: 현재 적용 중인 PoB 빌드의 다음 노드를 확인하세요"],
+        ["- 다음: 캐릭터 정보 갱신 후 오버레이를 다시 새로고침하세요"],
     ),
 }
 
