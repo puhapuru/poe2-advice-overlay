@@ -140,8 +140,7 @@ def fetch_build(url):
     main_skill, _ = extract_json_value(text, "mainSkill")
     if not isinstance(figures, dict) or not isinstance(items, list):
         raise ValueError("PoB build data not found in page (layout changed?)")
-    m = re.search(r'"ascendClassName":"[^"]*","level":(\d+)', text)
-    level = int(m.group(1)) if m else None
+    level = extract_level(text)
     tree, _ = extract_json_value(text, "tree")
     allocated = []
     if isinstance(tree, dict) and isinstance(tree.get("allocated"), list):
