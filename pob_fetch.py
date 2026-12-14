@@ -107,6 +107,12 @@ def extract_json_value(text, key, start_idx=0):
     return None, -1
 
 
+def extract_level(text):
+    """Extract level independently of whether ascendancy has been selected."""
+    match = re.search(r'"ascendClassName":"[^"]*","level":(\\d+)', text)
+    return int(match.group(1)) if match else None
+
+
 def fetch_build(url):
     """Download the PoB KR share page and extract the embedded build."""
     req = urllib.request.Request(url, headers=UA)
