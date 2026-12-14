@@ -109,7 +109,7 @@ def extract_json_value(text, key, start_idx=0):
 
 def extract_level(text):
     """Extract level independently of whether ascendancy has been selected."""
-    match = re.search(r'"ascendClassName":"[^"]*","level":(\\d+)', text)
+    match = re.search(r'"ascendClassName":"[^"]*","level":(\d+)', text)
     return int(match.group(1)) if match else None
 
 
