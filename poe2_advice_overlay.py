@@ -601,7 +601,7 @@ class Overlay:
             menu = pystray.Menu(
                 pystray.MenuItem("조언 보기/숨기기",
                                  lambda icon, item: self.ui_queue.put("toggle")),
-                pystray.MenuItem("PoB 링크 설정...",
+                pystray.MenuItem("PoB 링크/코드 설정...",
                                  lambda icon, item: self.ui_queue.put("pob_dialog")),
                 pystray.MenuItem("종료",
                                  lambda icon, item: self.ui_queue.put("quit")),
@@ -638,7 +638,7 @@ class Overlay:
                 self.pob_dialog = None
         dlg = tk.Toplevel(self.root)
         self.pob_dialog = dlg
-        dlg.title("PoB 링크 설정")
+        dlg.title("PoB 링크/코드 설정")
         dlg.configure(bg="#1a1a1a")
         dlg.attributes("-topmost", True)
         dlg.geometry("520x170")
@@ -678,15 +678,19 @@ class Overlay:
 
         def on_clipboard():
             try:
-                url = extract_pob_url(self.root.clipboard_get())
+                clip = self.root.clipboard_get()
             except Exception:
-                url = ""
+                clip = ""
+            url = extract_pob_url(clip)
+            if not url and pob_code_ok(clip):
+                url = clip.strip()
             if url:
                 entry.delete(0, "end")
                 entry.insert(0, url)
-                status.configure(text="클립보드에서 링크를 가져왔어요.")
+                kind = "링크" if pob_url_ok(url) else "코드"
+                status.configure(text="클립보드에서 %s를 가져왔어요." % kind)
             else:
-                status.configure(text="클립보드에 PoB 링크가 없어요.")
+                status.configure(text="클립보드에 PoB 링크나 코드가 없어요.")
 
         def on_save():
             url = entry.get().strip()
