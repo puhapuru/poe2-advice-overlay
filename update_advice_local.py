@@ -523,6 +523,57 @@ def filter_done_todos(now_lines, skills=None):
     return [line for line in now_lines if not done(line)]
 
 
+
+# Guide skill/support setup per stage, checked against the PoB snapshot
+# so the overlay shows what is still missing vs the guide.
+EXPECTED_SKILLS = {
+    "late": {
+        "Crossbow Shot": ["Multishot I", "Lightning Attunement"],
+        "Explosive Grenade": ["Elemental Armament I", "Short Fuse I"],
+        "Flash Grenade": ["Lightning Attunement", "Elemental Armament I"],
+        "Gas Grenade": ["Corrosion", "Armour Explosion"],
+        "War Banner": ["Prolonged Duration I"],
+        "Freezing Mark": [],
+    },
+    "transition": {
+        "Wild Protector": ["Minion Splash I", "Lightning Attunement"],
+        "Skeletal Snipers": ["Last Gasp"],
+        "Pain Offering": ["Meat Shield I", "Danse Macabre"],
+        "Ravenous Swarm": ["Corrosion", "Brutality II"],
+        "Freezing Mark": ["Mark for Death I"],
+    },
+}
+EXPECTED_SKILLS["minion"] = EXPECTED_SKILLS["transition"]
+
+
+def guide_gap_lines(stage, skills=None):
+    """What the PoB snapshot is missing vs the guide setup for this stage.
+
+    Empty list when the stage has no expected setup or no snapshot.
+    """
+    expected = EXPECTED_SKILLS.get(stage)
+    if not expected:
+        return []
+    if skills is None:
+        skills = load_pob_skills()
+    if not skills:
+        return []
+    lines = ["[가이드 대비 부족한 것 (PoB 기준)]"]
+    missing = []
+    for skill, supports in expected.items():
+        if skill not in skills:
+            missing.append("- 없음: %s" % skill)
+            continue
+        for sup in supports:
+            if sup not in skills[skill]:
+                missing.append("- %s: 보조젬 %s 없음" % (skill, sup))
+    if missing:
+        lines.extend(missing[:8])
+    else:
+        lines.append("- 가이드 세팅 완료")
+    return lines
+
+
 def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     """Build the advice text (list of lines, kept under 42)."""
     stage = stage_for(level, act, area_code)
@@ -558,6 +609,10 @@ def render_advice(level, zone, act, area_level, level_is_area, area_code=""):
     lines.append("")
     lines.append("[보조 젬 — 스킬 레벨은 최종 목표, 보조젬은 티어]")
     lines.extend(gems_lines)
+    gaps = guide_gap_lines(stage)
+    if gaps:
+        lines.append("")
+        lines.extend(gaps)
     personal = load_personal_checklist(stage)
     if personal:
         lines.append("")

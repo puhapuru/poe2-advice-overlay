@@ -155,3 +155,24 @@ def test_minion_transition_starts_at_20():
     assert stage_for(20, 2) == "transition"
     assert stage_for(21, 2) == "transition"
     assert stage_for(20, 3) == "minion"
+
+
+def test_guide_gap_lines():
+    from update_advice_local import guide_gap_lines
+    skills = {
+        "Wild Protector": {"Minion Splash I"},
+        "Pain Offering": {"Meat Shield I", "Danse Macabre"},
+    }
+    out = guide_gap_lines("transition", skills)
+    assert any("Lightning Attunement" in l for l in out)
+    assert any("없음: Skeletal Snipers" in l for l in out)
+    full = {
+        "Wild Protector": {"Minion Splash I", "Lightning Attunement"},
+        "Skeletal Snipers": {"Last Gasp"},
+        "Pain Offering": {"Meat Shield I", "Danse Macabre"},
+        "Ravenous Swarm": {"Corrosion", "Brutality II"},
+        "Freezing Mark": {"Mark for Death I"},
+    }
+    assert guide_gap_lines("transition", full)[-1] == "- 가이드 세팅 완료"
+    assert guide_gap_lines("transition", {}) == []
+    assert guide_gap_lines("early", full) == []
