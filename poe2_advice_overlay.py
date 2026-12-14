@@ -155,11 +155,18 @@ def button_names(mask):
 
 def log(msg):
     try:
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 1024 * 1024:
+            backup = LOG_PATH + ".1"
+            try:
+                if os.path.exists(backup):
+                    os.remove(backup)
+                os.replace(LOG_PATH, backup)
+            except OSError:
+                pass
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(msg + "\n")
     except Exception:
         pass
-
 
 # ---------------------------------------------------------------- 설정/조언
 def _combo_item_ok(item):
