@@ -130,10 +130,10 @@ def filter_zip_member_matches(path, strictness, style=""):
     filename = path.rsplit("/", 1)[-1]
     expected = f"NeverSink's filter 2 - {strictness}"
     if style:
-        if f"(STYLE) {style}/" not in path:
+        if f"(style) {style.lower()}/" not in path.lower():
             return False
         expected += f" ({style.lower()})"
-    elif "(STYLE)" in path:
+    elif "(style)" in path.lower():
         return False
     return re.fullmatch(re.escape(expected) + r"\s*\.filter", filename,
                         re.IGNORECASE) is not None
