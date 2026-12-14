@@ -205,8 +205,17 @@ def extract_state():
     """Read the local game log and extract level/zone/act."""
     state = {}
     try:
-        with open(LOG_PATH, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
+        # Read a bounded tail instead of loading the entire multi-session log.
+        with open(LOG_PATH, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            end = f.tell()
+            start = max(0, end - 4 * 1024 * 1024)
+            f.seek(start)
+            raw = f.read()
+        content = raw.decode("utf-8", errors="ignore")
+        if start:
+            newline = content.find("\n")
+            content = content[newline + 1:] if newline >= 0 else ""
     except Exception as e:
         print(f"extract: cannot read log: {e}", file=sys.stderr)
         return {}
@@ -511,15 +520,15 @@ def main():
     text = "\n".join(lines) + "\n"
     text = apply_translations(text, load_translations())
 
-    with open(LOCAL_ADVICE, "w", encoding="utf-8") as f:
-        f.write(text)
+    from atomic_write import write_text
+    write_text(LOCAL_ADVICE, text)
 
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        f.write(
-            f"level={level} area_level={area_level} act={act} "
-            f"zone={zone} stage={stage_for(eff_level, act)} "
-            f"level_is_area={level_is_area}\n"
-        )
+    state_text = (
+        f"level={level} area_level={area_level} act={act} "
+        f"zone={zone} stage={stage_for(eff_level, act)} "
+        f"level_is_area={level_is_area}\\n"
+    )
+    write_text(STATE_FILE, state_text)
     refresh_pob_background()
     refresh_build_background()
     print(
