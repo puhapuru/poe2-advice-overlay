@@ -4,7 +4,7 @@ from atomic_write import write_bytes, write_json, write_text
 from pob_fetch import extract_json_value, extract_level
 from process_lock import process_lock
 from poe2_advice_overlay import combo_pressed, pressed_inputs
-from update_advice_local import level_pattern, stage_for
+from update_advice_local import STAGES, level_pattern, stage_for
 from build_update import filter_zip_member_matches, is_same_filter
 
 
@@ -93,3 +93,23 @@ def test_filter_zip_member_matches_exact_style_and_trailing_space():
 def test_pressed_inputs_includes_analog_triggers():
     assert pressed_inputs(0x0010, 200, 0) == ["LT", 0x0010]
     assert pressed_inputs(0, 0, 0) == []
+
+
+def test_filter_zip_member_matches_style_case_insensitive():
+    assert filter_zip_member_matches(
+        "release/(STYLE) Cobalt/NeverSink's filter 2 - 2-SEMI-STRICT (cobalt).filter",
+        "2-SEMI-STRICT",
+        "cobalt",
+    )
+    assert filter_zip_member_matches(
+        "release/(STYLE) Cobalt/NeverSink's filter 2 - 2-SEMI-STRICT (cobalt).filter",
+        "2-SEMI-STRICT",
+        "COBALT",
+    )
+
+
+def test_unknown_stage_avoids_act1_guide():
+    assert "unknown" in STAGES
+    unknown_text = json.dumps(STAGES["unknown"], ensure_ascii=False)
+    assert "Act 1" not in unknown_text
+    assert "초반" not in unknown_text
