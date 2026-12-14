@@ -74,8 +74,10 @@ def extract_json_value(text, key, start_idx=0):
     if i < 0:
         return None, -1
     j = i + len(pat)
-    while j < len(text) and text[j] in " \t\n":
+    while j < len(text) and text[j] in " \t\r\n":
         j += 1
+    if j >= len(text):
+        return None, -1
     opener = text[j]
     closer = {"{": "}", "[": "]"}.get(opener)
     if not closer:
@@ -288,7 +290,7 @@ def snapshot_is_fresh():
         return False
 
 
-def main():
+def _main():
     force = "--force" in sys.argv
     url = load_config()
     if not url:
@@ -322,6 +324,16 @@ def main():
         f"skills={len(snap['skills'])} checklist_lines={len(checklist)}"
     )
     return 0
+
+
+def main():
+    from process_lock import process_lock
+    lock_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".pob_fetch.lock")
+    with process_lock(lock_path) as acquired:
+        if not acquired:
+            print("pob_fetch: another refresh is already running")
+            return 0
+        return _main()
 
 
 if __name__ == "__main__":
