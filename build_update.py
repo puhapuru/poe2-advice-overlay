@@ -71,8 +71,8 @@ def load_status():
 
 
 def save_status(status):
-    with open(STATUS_PATH, "w", encoding="utf-8") as f:
-        json.dump(status, f, ensure_ascii=False, indent=2)
+    from atomic_write import write_json
+    write_json(STATUS_PATH, status)
 
 
 def http_get_json(url, timeout=30):
@@ -88,18 +88,36 @@ def http_get_bytes(url, timeout=120):
 
 
 def find_poe2_docs_dir():
-    """Documents/My Games/Path of Exile 2 — OneDrive first, then plain."""
+    """Resolve redirected Windows Documents and prefer the active PoE2 folder."""
     override = os.environ.get("POE2_DOCS_DIR")
     if override:
         return override
+    candidates = []
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            folder = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, folder) == 0:
+                candidates.append(os.path.join(folder.value, "My Games", "Path of Exile 2"))
+        except Exception:
+            pass
     home = os.path.expanduser("~")
-    for cand in (
-        os.path.join(home, "OneDrive", "Documents", "My Games", "Path of Exile 2"),
+    candidates.extend([
         os.path.join(home, "Documents", "My Games", "Path of Exile 2"),
-    ):
-        if os.path.isdir(cand):
-            return cand
-    return os.path.join(home, "OneDrive", "Documents", "My Games", "Path of Exile 2")
+        os.path.join(home, "OneDrive", "Documents", "My Games", "Path of Exile 2"),
+    ])
+    for candidate in candidates:
+        if os.path.isdir(candidate):
+            try:
+                if any(name.lower().endswith(".filter") for name in os.listdir(candidate)):
+                    return candidate
+            except OSError:
+                pass
+    for candidate in candidates:
+        if os.path.isdir(candidate):
+            return candidate
+    return candidates[0] if candidates else os.path.join(home, "Documents", "My Games", "Path of Exile 2")
 
 
 def filter_target_name(strictness):
@@ -122,25 +140,22 @@ def check_filter(config, status):
         if not zip_url:
             return status.get("filter_installed_tag"), False, "no zipball_url"
         data = http_get_bytes(zip_url)
-        zf = zipfile.ZipFile(io.BytesIO(data))
-        if style:
-            want = f"(STYLE) {style}/NeverSink's filter 2 - {strictness} ({style.lower()}).filter"
-            names = [n for n in zf.namelist() if n.endswith(want)]
-        else:
-            want = f"NeverSink's filter 2 - {strictness}.filter"
-            names = [n for n in zf.namelist()
-                     if n.count("/") == 1 and n.endswith(want)]
-        if not names:
-            return status.get("filter_installed_tag"), False, f"filter file not in release: {want}"
-        new_bytes = zf.read(names[0])
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names_in_zip = zf.namelist()
+            if style:
+                want = f"(STYLE) {style}/NeverSink's filter 2 - {strictness} ({style.lower()}).filter"
+                names = [n for n in names_in_zip if n.endswith(want)]
+            else:
+                want = f"NeverSink's filter 2 - {strictness}.filter"
+                names = [n for n in names_in_zip if n.count("/") == 1 and n.endswith(want)]
+            if not names:
+                return status.get("filter_installed_tag"), False, f"filter file not in release: {want}"
+            new_bytes = zf.read(names[0])
         docs = find_poe2_docs_dir()
         os.makedirs(docs, exist_ok=True)
         short = filter_target_name(strictness)
-        # Overwrite the existing NeverSink PoE2 file for this strictness
-        # so the in-game selection stays valid; otherwise stable name.
         existing = [n for n in os.listdir(docs)
-                    if n.startswith("NeverSink") and short in n
-                    and n.endswith(".filter")]
+                    if n.startswith("NeverSink") and short in n and n.endswith(".filter")]
         target = (os.path.join(docs, sorted(existing)[0]) if existing
                   else os.path.join(docs, f"NeverSink-PoE2-{short}.filter"))
         old_bytes = None
@@ -149,12 +164,21 @@ def check_filter(config, status):
                 old_bytes = f.read()
         if old_bytes == new_bytes:
             return tag, False, None
+        from atomic_write import write_bytes
         if old_bytes is not None:
             bak = target + f".{status.get('filter_installed_tag') or 'old'}.bak"
-            with open(bak, "wb") as f:
-                f.write(old_bytes)
-        with open(target, "wb") as f:
-            f.write(new_bytes)
+            write_bytes(bak, old_bytes)
+            backups = sorted(
+                (os.path.join(docs, name) for name in os.listdir(docs)
+                 if name.startswith(os.path.basename(target) + ".") and name.endswith(".bak")),
+                key=os.path.getmtime, reverse=True,
+            )
+            for stale in backups[2:]:
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
+        write_bytes(target, new_bytes)
         return tag, True, None
     except Exception as e:
         return status.get("filter_installed_tag"), False, repr(e)
@@ -183,7 +207,7 @@ def check_maxroll(config, status):
         return status.get("maxroll_profile_date"), False, repr(e)
 
 
-def main():
+def _main():
     force = "--force" in sys.argv
     config = load_config()
     status = load_status()
@@ -223,6 +247,16 @@ def main():
         f"build_changed={status['build_changed']}"
     )
     return 0
+
+
+def main():
+    from process_lock import process_lock
+    lock_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".build_update.lock")
+    with process_lock(lock_path) as acquired:
+        if not acquired:
+            print("build_update: another refresh is already running")
+            return 0
+        return _main()
 
 
 if __name__ == "__main__":
