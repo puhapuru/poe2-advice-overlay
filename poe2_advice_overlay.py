@@ -487,9 +487,9 @@ class Overlay:
                 raise ValueError("unrecognized Tk geometry: %s" % g)
             size, px, py = match.groups()
             x0, y0 = int(px), int(py)
-            self.root.geometry("%s+%d+%d" % (size, x0 + 1, y0))
+            self.root.geometry(f"{size}{x0 + 1:+d}{y0:+d}")
             self.root.update_idletasks()
-            self.root.geometry("%s+%d+%d" % (size, x0, y0))
+            self.root.geometry(f"{size}{x0:+d}{y0:+d}")
             self.root.update_idletasks()
             log("화면 넛지 완료: %s" % g)
         except Exception as e:
